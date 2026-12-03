@@ -533,43 +533,11 @@
             right: 10px;
             z-index: 1000;
             display: flex;
-            flex-direction: column-reverse;
+            flex-direction: column;
             align-items: flex-end;
             justify-content: flex-start;
             gap: 28px;
             pointer-events: none;
-        }
-        .map-search {
-            position: absolute;
-            top: calc(max(10px, env(safe-area-inset-top)) + 58px);
-            left: 10px;
-            z-index: 1000;
-            display: flex;
-            width: min(290px, calc(100% - 20px));
-            gap: 5px;
-            padding: 4px;
-            border-radius: 8px;
-            background: rgba(255, 255, 255, 0.96);
-            box-shadow: 0 2px 8px rgba(15, 23, 42, 0.25);
-        }
-        .map-search input {
-            min-width: 0;
-            flex: 1;
-            border: 1px solid var(--slate-200);
-            border-radius: 5px;
-            padding: 7px 8px;
-            outline: none;
-            font-size: 12px;
-        }
-        .map-search input:focus { border-color: var(--primary); }
-        .map-search button {
-            flex: 0 0 auto;
-            border: none;
-            border-radius: 5px;
-            padding: 0 9px;
-            background: var(--primary);
-            color: white;
-            cursor: pointer;
         }
         .map-overlay-actions .btn {
             width: 40px;
@@ -730,15 +698,19 @@
             background: #fff;
             color: var(--slate-800);
         }
+        .map-quick-share {
+            background: #fff;
+            color: var(--primary);
+        }
         .map-quick-button svg,
         .map-quick-button span {
             display: block;
-            width: 22px;
-            height: 22px;
+            width: 18px;
+            height: 18px;
         }
         .map-quick-button span {
-            font-size: 19px;
-            line-height: 22px;
+            font-size: 16px;
+            line-height: 18px;
         }
         .map-status-separator {
             color: var(--slate-600);
@@ -767,9 +739,6 @@
         .map-signal-bar:not(.is-active) {
             background: #cbd5e1;
             opacity: 1;
-        }
-        @media (max-width: 500px) {
-            .map-search { width: min(290px, calc(100% - 20px)); }
         }
 /* ============================================================
    POPUP DATA TERSIMPAN

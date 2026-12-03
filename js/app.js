@@ -58,11 +58,10 @@
         // ============================================
         // VARIABEL GLOBAL
         // ============================================
-        let currentLat = null, currentLng = null, currentAcc = null, watchID = null;
+        let currentLat = null, currentLng = null, currentAcc = null, watchID = null, gpsRetryTimeout = null;
         let daftarTitik = [];
         let mapInstance = null, currentMarker = null, savedPointsLayer = null, savedRecordLayer = null, mapHasCentered = false;
         let currentHeading = null, compassStarted = false;
-        let searchMarker = null;
         let matchedTipe = null;
         let ttdData = null;
         let daftarFoto = [];
@@ -161,6 +160,10 @@
 
         function startGPS() {
             if ("geolocation" in navigator) {
+                if (gpsRetryTimeout !== null) {
+                    clearTimeout(gpsRetryTimeout);
+                    gpsRetryTimeout = null;
+                }
                 if (watchID !== null) navigator.geolocation.clearWatch(watchID);
                 watchID = navigator.geolocation.watchPosition(updatePosition, handleError, geoOptions);
             } else {
@@ -176,6 +179,10 @@
         }
 
         function updatePosition(pos) {
+            if (gpsRetryTimeout !== null) {
+                clearTimeout(gpsRetryTimeout);
+                gpsRetryTimeout = null;
+            }
             currentLat = pos.coords.latitude.toFixed(6);
             currentLng = pos.coords.longitude.toFixed(6);
             currentAcc = Math.round(pos.coords.accuracy);
@@ -210,6 +217,12 @@
             mapSatStatus.querySelectorAll('.map-signal-bar').forEach((bar) => {
                 bar.classList.remove('is-active');
             });
+            if (gpsRetryTimeout === null) {
+                gpsRetryTimeout = setTimeout(() => {
+                    gpsRetryTimeout = null;
+                    startGPS();
+                }, 5000);
+            }
         }
 
         function tampilkanView(view) {
@@ -373,38 +386,6 @@
             }
         }
 
-        async function cariAlamat(event) {
-            event.preventDefault();
-            const input = document.getElementById('map-search-input');
-            const query = input.value.trim();
-            if (!query) return showToast('Masukkan alamat yang ingin dicari.');
-
-            const searchButton = event.submitter;
-            if (searchButton) searchButton.disabled = true;
-
-            try {
-                const url = `https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&accept-language=id&q=${encodeURIComponent(query)}`;
-                const response = await fetch(url, { headers: { Accept: 'application/json' } });
-                if (!response.ok) throw new Error('Layanan pencarian tidak tersedia.');
-                const results = await response.json();
-                if (!results.length) return showToast('Alamat tidak ditemukan. Coba gunakan nama wilayah yang lebih lengkap.');
-
-                const result = results[0];
-                const position = [Number(result.lat), Number(result.lon)];
-                initMap();
-                mapInstance.setView(position, 17);
-
-                if (searchMarker) searchMarker.remove();
-                searchMarker = L.marker(position, { rotateWithView: true }).addTo(mapInstance).bindPopup(
-                    `<b>Hasil Pencarian</b><br>${result.display_name}`
-                ).openPopup();
-            } catch (error) {
-                showToast('Pencarian alamat gagal. Periksa koneksi internet lalu coba lagi.');
-            } finally {
-                if (searchButton) searchButton.disabled = false;
-            }
-        }
-
         function renderSavedPointsOnMap() {
             if (!savedPointsLayer) return;
             savedPointsLayer.clearLayers();
@@ -476,9 +457,9 @@
         // ============================================
         // FUNGSI MANAJEMEN TITIK
         // ============================================
-        function copyKoordinat() {
+        function buatTeksKoordinat() {
             if (daftarTitik.length === 0) {
-                return showToast("Belum ada titik tersimpan di dalam log!");
+                return null;
             }
 
             const nama = document.getElementById("pemohon-nama").value.trim();
@@ -514,6 +495,13 @@
                 teksSalinan += `   Waktu     : ${t.waktu}\n\n`;
             });
 
+            return teksSalinan;
+        }
+
+        function copyKoordinat() {
+            const teksSalinan = buatTeksKoordinat();
+            if (!teksSalinan) return showToast("Belum ada titik tersimpan di dalam log!");
+
             if (navigator.clipboard && navigator.clipboard.writeText) {
                 navigator.clipboard.writeText(teksSalinan).then(() => {
                     showToast("✅ Semua data berhasil disalin ke clipboard!");
@@ -521,6 +509,30 @@
             } else {
                 fallbackCopy(teksSalinan);
             }
+        }
+
+        function shareKoordinat() {
+            const teksSalinan = buatTeksKoordinat();
+            if (!teksSalinan) return showToast("Belum ada titik tersimpan di dalam log!");
+
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+                navigator.clipboard.writeText(teksSalinan).catch(() => fallbackCopy(teksSalinan));
+            } else {
+                fallbackCopy(teksSalinan);
+            }
+
+            if (!navigator.share) {
+                return showToast("Fitur berbagi tidak didukung oleh browser ini.");
+            }
+
+            navigator.share({
+                title: "Data Titik Koordinat",
+                text: teksSalinan
+            }).catch((error) => {
+                if (error.name !== "AbortError") {
+                    showToast("Gagal membuka menu berbagi: " + error.message);
+                }
+            });
         }
 
         function copyKoordinatAktif() {
@@ -1876,6 +1888,11 @@ doc.text(nama, posXCenter, y, { align: 'center' });
         loadDataFromLocalStorage();
         startGPS();
         loadFormState();
+
+        document.addEventListener('visibilitychange', function() {
+            if (document.visibilityState === 'visible') startGPS();
+        });
+        window.addEventListener('pageshow', startGPS);
         
         // Auto-save setiap 10 detik
         setInterval(autoSaveData, 10000);
