@@ -227,6 +227,7 @@
 
         function tampilkanView(view) {
             tutupMenuPeta();
+            tutupMenuWysiwyg();
             const gpsView = document.getElementById('gps-view');
             const mapView = document.getElementById('map-view');
             const formView = document.getElementById('form-view');
@@ -316,7 +317,7 @@
             if (daftarTitik.length === 0) {
                 const emptyRow = document.createElement('tr');
                 const emptyCell = document.createElement('td');
-                emptyCell.colSpan = 2;
+                emptyCell.colSpan = 3;
                 emptyCell.className = 'wysiwyg-coordinate-empty';
                 emptyCell.textContent = 'Belum ada titik koordinat. Tambahkan titik terlebih dahulu.';
                 emptyRow.appendChild(emptyCell);
@@ -325,16 +326,32 @@
                 daftarTitik.forEach((point, index) => {
                     const row = document.createElement('tr');
                     row.className = 'wysiwyg-coordinate';
-                    row.dataset.wysiwygCoordinate = String(index);
-                    row.setAttribute('role', 'button');
-                    row.tabIndex = 0;
-                    row.setAttribute('aria-label', `Edit titik ${point.nama || index + 1}`);
 
                     const numberCell = document.createElement('td');
                     numberCell.textContent = String(index + 1);
                     const coordinateCell = document.createElement('td');
                     coordinateCell.textContent = `${point.lng}, ${point.lat}`;
-                    row.append(numberCell, coordinateCell);
+
+                    const actionsCell = document.createElement('td');
+                    actionsCell.className = 'wysiwyg-point-actions';
+                    const editButton = document.createElement('button');
+                    editButton.type = 'button';
+                    editButton.className = 'wysiwyg-point-action';
+                    editButton.textContent = '📝';
+                    editButton.title = 'Edit titik';
+                    editButton.setAttribute('aria-label', `Edit titik ${point.nama || index + 1}`);
+                    editButton.addEventListener('click', () => editTitikSatu(index));
+
+                    const deleteButton = document.createElement('button');
+                    deleteButton.type = 'button';
+                    deleteButton.className = 'wysiwyg-point-action wysiwyg-point-delete';
+                    deleteButton.textContent = '✕';
+                    deleteButton.title = 'Hapus titik';
+                    deleteButton.setAttribute('aria-label', `Hapus titik ${point.nama || index + 1}`);
+                    deleteButton.addEventListener('click', () => hapusTitikSatu(index));
+
+                    actionsCell.append(editButton, deleteButton);
+                    row.append(numberCell, coordinateCell, actionsCell);
                     rows.appendChild(row);
                 });
             }
@@ -403,13 +420,11 @@
                 event.preventDefault();
             }
 
-            const target = event.target.closest('[data-wysiwyg-field], [data-wysiwyg-coordinate], [data-wysiwyg-signature]');
+            const target = event.target.closest('[data-wysiwyg-field], [data-wysiwyg-signature]');
             if (!target) return;
 
             if (target.hasAttribute('data-wysiwyg-field')) {
                 editFieldWysiwyg(target.dataset.wysiwygField);
-            } else if (target.hasAttribute('data-wysiwyg-coordinate')) {
-                editTitikSatu(Number(target.dataset.wysiwygCoordinate));
             } else {
                 bukaModalTandaTangan();
             }
@@ -427,6 +442,24 @@
         function tutupMenuPeta() {
             const menu = document.getElementById('map-actions-menu');
             const toggle = document.getElementById('map-actions-toggle');
+            if (!menu || !toggle) return;
+
+            menu.hidden = true;
+            toggle.setAttribute('aria-expanded', 'false');
+        }
+
+        function toggleMenuWysiwyg() {
+            const menu = document.getElementById('wysiwyg-menu');
+            const toggle = document.getElementById('wysiwyg-menu-toggle');
+            if (!menu || !toggle) return;
+
+            menu.hidden = !menu.hidden;
+            toggle.setAttribute('aria-expanded', String(!menu.hidden));
+        }
+
+        function tutupMenuWysiwyg() {
+            const menu = document.getElementById('wysiwyg-menu');
+            const toggle = document.getElementById('wysiwyg-menu-toggle');
             if (!menu || !toggle) return;
 
             menu.hidden = true;
@@ -477,7 +510,11 @@
                     iconSize: [40, 40],
                     iconAnchor: [20, 20]
                 });
-                currentMarker = L.marker(position, { icon: puckIcon, keyboard: false })
+                currentMarker = L.marker(position, {
+                    icon: puckIcon,
+                    keyboard: false,
+                    rotateWithView: true
+                })
                     .addTo(mapInstance)
                     .bindPopup('Lokasi GPS aktif');
             } else {
@@ -833,14 +870,19 @@
         autoSaveData();  // ✅ Simpan ke localStorage
         showToast("Titik dihapus")
         updateTampilanLog();  // ✅ Update display
+        renderSuratWysiwyg();
     });
 }
 
-        function updateTampilanLog() {
+        function updateTampilanLog(renderMapPoints = true) {
             const logDiv = document.getElementById("log");
             if (daftarTitik.length === 0) {
                 logDiv.innerHTML = "Belum ada titik tersimpan.";
-                renderSavedPointsOnMap();
+                if (renderMapPoints) {
+                    renderSavedPointsOnMap();
+                } else if (savedPointsLayer) {
+                    savedPointsLayer.clearLayers();
+                }
                 return;
             }
             let html = "";
@@ -855,7 +897,11 @@
                 </div>`;
             });
             logDiv.innerHTML = html;
-            renderSavedPointsOnMap();
+            if (renderMapPoints) {
+                renderSavedPointsOnMap();
+            } else if (savedPointsLayer) {
+                savedPointsLayer.clearLayers();
+            }
         }
 
         function hapusSemuaTitik(tetapDiPeta = false) {
@@ -2132,9 +2178,14 @@ doc.text(nama, posXCenter, y, { align: 'center' });
         document.addEventListener('click', function(event) {
             const dropdown = document.getElementById('map-actions-dropdown');
             if (dropdown && !dropdown.contains(event.target)) tutupMenuPeta();
+            const wysiwygDropdown = document.getElementById('wysiwyg-menu-dropdown');
+            if (wysiwygDropdown && !wysiwygDropdown.contains(event.target)) tutupMenuWysiwyg();
         });
         document.addEventListener('keydown', function(event) {
-            if (event.key === 'Escape') tutupMenuPeta();
+            if (event.key === 'Escape') {
+                tutupMenuPeta();
+                tutupMenuWysiwyg();
+            }
         });
         const wysiwygPaper = document.getElementById('wysiwyg-paper');
         wysiwygPaper.addEventListener('click', handleWysiwygAction);
@@ -2969,6 +3020,29 @@ function tutupPopupData() {
     _bukaDataKePeta = false;
 }
 
+function muatSuratKeFormState(surat, renderMapPoints = true) {
+    isiFormDariSurat(surat);
+    daftarTitik = (surat.titik || []).map((t, index) => ({
+        nama: `Titik ${t.no_titik || index + 1}`,
+        lat: Number(t.latitude).toFixed(6),
+        lng: Number(t.longitude).toFixed(6),
+        acc: t.akurasi,
+        waktu: ambilJamDariIso(t.waktu_ambil)
+    }));
+    perbaruiMatchedTipe(surat.desa);
+
+    if (surat.ttd_id) {
+        muatTtdKePreview(surat.ttd_id);
+    } else {
+        ttdData = null;
+        const preview = document.getElementById('preview-ttd');
+        if (preview) preview.style.display = 'none';
+    }
+
+    updateTampilanLog(renderMapPoints);
+    renderSuratWysiwyg();
+}
+
 function bukaTitikTersimpanDiPeta(idSurat) {
     if (!idSurat) return;
 
@@ -2988,6 +3062,7 @@ function bukaTitikTersimpanDiPeta(idSurat) {
         }
 
         initMap();
+        muatSuratKeFormState(surat, false);
         savedRecordLayer.clearLayers();
         const posisiTitik = [];
         titikValid.forEach((t, index) => {
@@ -3322,31 +3397,7 @@ function bukaSuratKeForm(idSurat) {
             return;
         }
 
-        // 1) Isi field form
-        isiFormDariSurat(surat);
-
-        // 2) Muat titik GPS ke daftarTitik (konversi angka → string)
-        daftarTitik = (surat.titik || []).map((t) => ({
-            nama: `Titik ${t.no_titik}`,
-            lat: Number(t.latitude).toFixed(6),
-            lng: Number(t.longitude).toFixed(6),
-            acc: t.akurasi,
-            waktu: ambilJamDariIso(t.waktu_ambil)
-        }));
-        updateTampilanLog();
-
-        // 3) Muat TTD (kalau ada)
-        if (surat.ttd_id) {
-            muatTtdKePreview(surat.ttd_id);
-        } else {
-            // Tidak ada TTD — pastikan preview kosong
-            ttdData = null;
-            const preview = document.getElementById('preview-ttd');
-            if (preview) preview.style.display = 'none';
-        }
-
-        // 4) Set matchedTipe untuk label Desa/Kelurahan di PDF
-        perbaruiMatchedTipe(surat.desa);
+        muatSuratKeFormState(surat);
 
         // 5) Tutup popup
         tutupPopupData();

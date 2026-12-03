@@ -399,11 +399,17 @@
 
         <div id="wysiwyg-view" class="wysiwyg-view view-hidden">
                     <div class="wysiwyg-toolbar">
-                        <button type="button" class="btn-map" onclick="tampilkanView('gps')">← Form Surat</button>
+                        <button type="button" class="btn-map wysiwyg-map-button" onclick="tampilkanView('map')" title="Kembali ke peta">← Peta</button>
                         <div class="wysiwyg-toolbar-title">Editor Surat Permohonan</div>
                         <div class="wysiwyg-toolbar-actions">
-                            <button type="button" class="btn-map" onclick="prosesSurat('preview')">Lihat PDF</button>
-                            <button type="button" class="btn-map wysiwyg-print-button" onclick="prosesSurat('cetak')">Cetak</button>
+                            <button type="button" class="wysiwyg-icon-button wysiwyg-save-button" onclick="simpanKeDaftar()" title="Simpan surat ke daftar" aria-label="Simpan surat ke daftar">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                    <path d="M5 3h12l4 4v14H3V3h2Z"></path>
+                                    <path d="M7 3v6h10V3"></path>
+                                    <path d="M7 21v-8h10v8"></path>
+                                    <path d="M9 3v4"></path>
+                                </svg>
+                            </button>
                             <button type="button" class="btn-map wysiwyg-share-button" onclick="shareSuratPDF()" title="Bagikan PDF surat beserta lampiran" aria-label="Bagikan PDF surat beserta lampiran">
                                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                                     <circle cx="18" cy="5" r="3"></circle>
@@ -413,6 +419,20 @@
                                     <path d="m8.7 13.3 6.6 4.4"></path>
                                 </svg>
                             </button>
+                            <div class="wysiwyg-menu-dropdown" id="wysiwyg-menu-dropdown">
+                                <button type="button" class="wysiwyg-icon-button wysiwyg-menu-toggle" id="wysiwyg-menu-toggle" onclick="toggleMenuWysiwyg()" title="Menu" aria-label="Buka menu" aria-expanded="false" aria-controls="wysiwyg-menu">
+                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+                                        <path d="M4 6h16"></path>
+                                        <path d="M4 12h16"></path>
+                                        <path d="M4 18h16"></path>
+                                    </svg>
+                                </button>
+                                <div class="wysiwyg-menu" id="wysiwyg-menu" hidden>
+                                    <button type="button" class="wysiwyg-menu-item" onclick="tutupMenuWysiwyg(); prosesSurat('preview')">Lihat PDF</button>
+                                    <button type="button" class="wysiwyg-menu-item" onclick="tutupMenuWysiwyg(); prosesSurat('cetak')">Cetak</button>
+                                    <button type="button" class="wysiwyg-menu-item" onclick="tutupMenuWysiwyg(); tampilkanView('gps')">← Form Surat</button>
+                                </div>
+                            </div>
                         </div>
                     </div>
                     <article class="wysiwyg-paper" id="wysiwyg-paper" aria-label="Editor visual surat permohonan">
@@ -448,7 +468,7 @@
                         <p>Dengan titik koordinat lokasi yang dimohonkan sebagai berikut:</p>
                         <table class="wysiwyg-coordinates">
                             <thead>
-                                <tr><th>No</th><th>Koordinat (Longitude, Latitude)</th></tr>
+                                <tr><th>No</th><th>Koordinat (Longitude, Latitude)</th><th>Aksi</th></tr>
                             </thead>
                             <tbody id="wysiwyg-coordinate-rows"></tbody>
                         </table>
