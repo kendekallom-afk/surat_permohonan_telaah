@@ -514,16 +514,16 @@
         }
         #map-view .leaflet-top.leaflet-left {
             top: auto;
-            bottom: calc(310px + env(safe-area-inset-bottom));
+            bottom: 17px;
             left: auto;
-            right: 10px;
+            right: 12px;
             margin: 0;
         }
         #map-view .leaflet-control-zoom a {
-            width: 40px;
-            height: 40px;
-            font-size: 24px;
-            line-height: 40px;
+            width: 32px;
+            height: 32px;
+            font-size: 20px;
+            line-height: 32px;
         }
         .map-overlay-actions {
             position: absolute;
@@ -534,6 +534,7 @@
             z-index: 1000;
             display: flex;
             flex-direction: column-reverse;
+            align-items: flex-end;
             justify-content: flex-start;
             gap: 28px;
             pointer-events: none;
@@ -687,6 +688,31 @@
         }
         .map-status-separator {
             color: var(--slate-600);
+        }
+        .map-signal {
+            display: inline-flex;
+            height: 16px;
+            align-items: flex-end;
+            gap: 2px;
+            margin-left: 2px;
+        }
+        .map-signal-bar {
+            display: block;
+            width: 4px;
+            border-radius: 2px 2px 0 0;
+            background: #cbd5e1;
+        }
+        .map-signal-bar:nth-child(1) { height: 5px; background: #ef4444; }
+        .map-signal-bar:nth-child(2) { height: 8px; background: #f97316; }
+        .map-signal-bar:nth-child(3) { height: 11px; background: #eab308; }
+        .map-signal-bar:nth-child(4) { height: 14px; background: #84cc16; }
+        .map-signal-bar:nth-child(5) { height: 16px; background: #22c55e; }
+        .map-signal-bar.is-active {
+            opacity: 1;
+        }
+        .map-signal-bar:not(.is-active) {
+            background: #cbd5e1;
+            opacity: 1;
         }
         @media (max-width: 500px) {
             .map-search { width: min(290px, calc(100% - 20px)); }

@@ -204,7 +204,11 @@
             document.getElementById("lat").innerText = "Error Akses GPS";
             document.getElementById("lng").innerText = "Cek Akses Lokasi";
             document.getElementById("sat-status").innerText = "Terputus";
-            document.getElementById("map-sat-status").innerText = "Terputus";
+            const mapSatStatus = document.getElementById("map-sat-status");
+            mapSatStatus.setAttribute('aria-label', 'Sinyal GPS terputus');
+            mapSatStatus.querySelectorAll('.map-signal-bar').forEach((bar) => {
+                bar.classList.remove('is-active');
+            });
         }
 
         function tampilkanView(view) {
@@ -246,7 +250,16 @@
             const mapAcc = document.getElementById('map-acc');
             const mapSatStatus = document.getElementById('map-sat-status');
             if (mapAcc) mapAcc.innerText = currentAcc || '-';
-            if (mapSatStatus) mapSatStatus.innerText = document.getElementById('sat-status').innerText;
+            if (mapSatStatus) {
+                const level = tingkatSinyalGPS(currentAcc);
+                const labelSinyal = currentAcc === null
+                    ? 'Sinyal GPS sedang dicari'
+                    : `Kekuatan sinyal GPS: ${level} dari 5`;
+                mapSatStatus.setAttribute('aria-label', labelSinyal);
+                mapSatStatus.querySelectorAll('.map-signal-bar').forEach((bar, index) => {
+                    bar.classList.toggle('is-active', index < level);
+                });
+            }
             if (!mapInstance || !currentLat || !currentLng) return;
 
             const position = [Number(currentLat), Number(currentLng)];
@@ -267,6 +280,15 @@
                 mapInstance.setView(position, 18);
                 mapHasCentered = true;
             }
+        }
+
+        function tingkatSinyalGPS(akurasi) {
+            if (!Number.isFinite(Number(akurasi)) || akurasi === null) return 0;
+            if (akurasi <= 5) return 5;
+            if (akurasi <= 12) return 4;
+            if (akurasi <= 25) return 3;
+            if (akurasi <= 50) return 2;
+            return 1;
         }
 
         function pusatkanPetaKeGPS() {
