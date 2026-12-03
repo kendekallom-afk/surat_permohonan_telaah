@@ -624,6 +624,28 @@
             background: #dc2626;
             box-shadow: 0 0 2px #0f172a;
         }
+        .map-crosshair-distance {
+            position: absolute;
+            top: calc(50% + 21px);
+            left: 50%;
+            z-index: 901;
+            transform: translateX(-50%);
+            padding: 1px 4px;
+            border-radius: 3px;
+            color: #fff;
+            font-size: 11px;
+            font-weight: 700;
+            line-height: 16px;
+            white-space: nowrap;
+            -webkit-text-stroke: 0.6px #991b1b;
+            paint-order: stroke fill;
+            text-shadow: 0 0 2px #991b1b, 0 0 4px #991b1b;
+            pointer-events: auto;
+        }
+        .map-crosshair-distance:hover {
+            background: #fff;
+            text-shadow: 0 0 2px #991b1b, 0 0 4px #991b1b;
+        }
         .map-point-label {
             border: 1px solid #1e3a8a;
             border-radius: 4px;

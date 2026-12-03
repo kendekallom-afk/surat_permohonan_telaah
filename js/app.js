@@ -237,6 +237,7 @@
                 touchRotate: true,
                 rotateControl: false
             }).setView([-2.672878, 118.848438], 13);
+            mapInstance.on('move', updateMapCrosshairDistance);
             L.tileLayer('https://mt1.google.com/vt/lyrs=y&x={x}&y={y}&z={z}', {
                 maxZoom: 21,
                 attribution: '&copy; Google'
@@ -278,11 +279,25 @@
                 currentMarker.setLatLng(position);
             }
             perbaruiArahPuck();
+            updateMapCrosshairDistance();
 
             if (!mapHasCentered) {
                 mapInstance.setView(position, 18);
                 mapHasCentered = true;
             }
+        }
+
+        function updateMapCrosshairDistance() {
+            const distanceLabel = document.getElementById('map-crosshair-distance');
+            if (!distanceLabel || !mapInstance || !Number.isFinite(Number(currentLat)) || !Number.isFinite(Number(currentLng))) {
+                if (distanceLabel) distanceLabel.textContent = '— m';
+                return;
+            }
+
+            const gpsPosition = L.latLng(Number(currentLat), Number(currentLng));
+            const distanceMeters = mapInstance.distance(mapInstance.getCenter(), gpsPosition);
+            distanceLabel.textContent = `${Math.round(distanceMeters).toLocaleString('id-ID')} m`;
+            distanceLabel.title = `Jarak crosshair ke lokasi saya: ${Math.round(distanceMeters)} m`;
         }
 
         function tingkatSinyalGPS(akurasi) {
