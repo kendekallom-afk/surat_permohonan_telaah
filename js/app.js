@@ -226,19 +226,211 @@
         }
 
         function tampilkanView(view) {
+            tutupMenuPeta();
             const gpsView = document.getElementById('gps-view');
             const mapView = document.getElementById('map-view');
             const formView = document.getElementById('form-view');
+            const wysiwygView = document.getElementById('wysiwyg-view');
             const isMap = view === 'map';
+            const isWysiwyg = view === 'wysiwyg';
 
-            gpsView.classList.toggle('view-hidden', isMap);
+            gpsView.classList.toggle('view-hidden', isMap || isWysiwyg);
             mapView.classList.toggle('view-hidden', !isMap);
-            formView.classList.toggle('view-hidden', isMap);
+            formView.classList.toggle('view-hidden', isMap || isWysiwyg);
+            wysiwygView.classList.toggle('view-hidden', !isWysiwyg);
 
             if (isMap) {
                 initMap();
                 setTimeout(() => mapInstance.invalidateSize(), 0);
             }
+            if (isWysiwyg) renderSuratWysiwyg();
+        }
+
+        function editFieldWysiwyg(fieldId) {
+            const fieldLabels = {
+                'pemohon-nama': 'Nama Lengkap Pemohon',
+                'pemohon-pekerjaan': 'Pekerjaan',
+                'pemohon-alamat': 'Alamat Pemohon / KTP',
+                'pemohon-hp': 'No. HP / WhatsApp',
+                'pemohon-keperluan': 'Keperluan Permohonan',
+                'lahan-jalan': 'Jalan / Dusun Lokasi Lahan',
+                'lahan-desa-input': 'Desa / Kelurahan Lahan',
+                'lahan-kec': 'Kecamatan Lahan',
+                'lahan-kab': 'Kabupaten & Provinsi Lahan'
+            };
+            const input = document.getElementById(fieldId);
+            if (!input || !fieldLabels[fieldId]) {
+                return showToast('Kolom surat tidak ditemukan.');
+            }
+
+            showPrompt(`Edit ${fieldLabels[fieldId]}:`, input.value, function(value) {
+                input.value = value.trim();
+                input.dispatchEvent(new Event('input', { bubbles: true }));
+                renderSuratWysiwyg();
+            });
+        }
+
+        function renderSuratWysiwyg() {
+            const paper = document.getElementById('wysiwyg-paper');
+            if (!paper) return;
+
+            const fieldLabels = {
+                'pemohon-nama': 'nama',
+                'pemohon-pekerjaan': 'pekerjaan',
+                'pemohon-alamat': 'alamat',
+                'pemohon-hp': 'nomor HP',
+                'pemohon-keperluan': 'keperluan',
+                'lahan-jalan': 'jalan atau dusun',
+                'lahan-desa-input': 'desa atau kelurahan',
+                'lahan-kec': 'kecamatan',
+                'lahan-kab': 'kabupaten dan provinsi'
+            };
+
+            paper.querySelectorAll('[data-wysiwyg-field]').forEach((element) => {
+                const fieldId = element.dataset.wysiwygField;
+                const input = document.getElementById(fieldId);
+                if (!input) return;
+
+                const value = input.value.trim();
+                element.textContent = value || `Klik untuk mengisi ${fieldLabels[fieldId]}`;
+                element.classList.toggle('wysiwyg-placeholder', !value);
+                element.setAttribute('aria-label', `${fieldLabels[fieldId]}: ${value || 'belum diisi'}. Klik untuk mengubah.`);
+            });
+
+            const dateElement = document.getElementById('wysiwyg-date');
+            dateElement.textContent = new Date().toLocaleDateString('id-ID', {
+                day: 'numeric',
+                month: 'long',
+                year: 'numeric'
+            });
+
+            const labelWilayah = document.getElementById('wysiwyg-label-wilayah');
+            labelWilayah.textContent = matchedTipe === 'Desa'
+                ? 'Desa'
+                : matchedTipe === 'Kelurahan'
+                    ? 'Kelurahan'
+                    : 'Kelurahan/Desa';
+
+            const rows = document.getElementById('wysiwyg-coordinate-rows');
+            rows.replaceChildren();
+            if (daftarTitik.length === 0) {
+                const emptyRow = document.createElement('tr');
+                const emptyCell = document.createElement('td');
+                emptyCell.colSpan = 2;
+                emptyCell.className = 'wysiwyg-coordinate-empty';
+                emptyCell.textContent = 'Belum ada titik koordinat. Tambahkan titik terlebih dahulu.';
+                emptyRow.appendChild(emptyCell);
+                rows.appendChild(emptyRow);
+            } else {
+                daftarTitik.forEach((point, index) => {
+                    const row = document.createElement('tr');
+                    row.className = 'wysiwyg-coordinate';
+                    row.dataset.wysiwygCoordinate = String(index);
+                    row.setAttribute('role', 'button');
+                    row.tabIndex = 0;
+                    row.setAttribute('aria-label', `Edit titik ${point.nama || index + 1}`);
+
+                    const numberCell = document.createElement('td');
+                    numberCell.textContent = String(index + 1);
+                    const coordinateCell = document.createElement('td');
+                    coordinateCell.textContent = `${point.lng}, ${point.lat}`;
+                    row.append(numberCell, coordinateCell);
+                    rows.appendChild(row);
+                });
+            }
+
+            const signature = document.getElementById('wysiwyg-signature');
+            signature.replaceChildren();
+            if (ttdData) {
+                const image = document.createElement('img');
+                image.src = ttdData;
+                image.alt = 'Tanda tangan pemohon';
+                signature.appendChild(image);
+                signature.classList.remove('wysiwyg-placeholder');
+            } else {
+                const placeholder = document.createElement('span');
+                placeholder.textContent = 'Klik untuk menambahkan tanda tangan';
+                placeholder.className = 'wysiwyg-placeholder';
+                signature.appendChild(placeholder);
+                signature.classList.add('wysiwyg-placeholder');
+            }
+
+            const attachmentPages = document.getElementById('wysiwyg-attachment-pages');
+            attachmentPages.replaceChildren();
+            daftarFoto.forEach((foto, index) => {
+                const page = document.createElement('article');
+                page.className = 'wysiwyg-paper wysiwyg-attachment-paper';
+                page.setAttribute('aria-label', `Lampiran ${index + 1}`);
+
+                const removeButton = document.createElement('button');
+                removeButton.type = 'button';
+                removeButton.className = 'wysiwyg-remove-attachment';
+                removeButton.textContent = '×';
+                removeButton.title = 'Hapus lampiran ini';
+                removeButton.setAttribute('aria-label', `Hapus lampiran ${index + 1}`);
+                removeButton.addEventListener('click', () => hapusFotoSatu(index));
+
+                const heading = document.createElement('h2');
+                heading.className = 'wysiwyg-attachment-heading';
+                heading.textContent = `LAMPIRAN ${index + 1}`;
+
+                const owner = document.createElement('div');
+                owner.className = 'wysiwyg-attachment-owner';
+                owner.textContent = `Pemohon: ${document.getElementById('pemohon-nama').value.trim() || '-'}`;
+
+                const divider = document.createElement('hr');
+                divider.className = 'wysiwyg-attachment-divider';
+
+                const imageWrap = document.createElement('div');
+                imageWrap.className = 'wysiwyg-attachment-image-wrap';
+                const image = document.createElement('img');
+                image.src = foto;
+                image.alt = `Foto lampiran ${index + 1}`;
+                imageWrap.appendChild(image);
+
+                const pageNumber = document.createElement('div');
+                pageNumber.className = 'wysiwyg-attachment-page-number';
+                pageNumber.textContent = `Halaman ${index + 2}`;
+
+                page.append(removeButton, heading, owner, divider, imageWrap, pageNumber);
+                attachmentPages.appendChild(page);
+            });
+        }
+
+        function handleWysiwygAction(event) {
+            if (event.type === 'keydown') {
+                if (event.key !== 'Enter' && event.key !== ' ') return;
+                event.preventDefault();
+            }
+
+            const target = event.target.closest('[data-wysiwyg-field], [data-wysiwyg-coordinate], [data-wysiwyg-signature]');
+            if (!target) return;
+
+            if (target.hasAttribute('data-wysiwyg-field')) {
+                editFieldWysiwyg(target.dataset.wysiwygField);
+            } else if (target.hasAttribute('data-wysiwyg-coordinate')) {
+                editTitikSatu(Number(target.dataset.wysiwygCoordinate));
+            } else {
+                bukaModalTandaTangan();
+            }
+        }
+
+        function toggleMenuPeta() {
+            const menu = document.getElementById('map-actions-menu');
+            const toggle = document.getElementById('map-actions-toggle');
+            if (!menu || !toggle) return;
+
+            menu.hidden = !menu.hidden;
+            toggle.setAttribute('aria-expanded', String(!menu.hidden));
+        }
+
+        function tutupMenuPeta() {
+            const menu = document.getElementById('map-actions-menu');
+            const toggle = document.getElementById('map-actions-toggle');
+            if (!menu || !toggle) return;
+
+            menu.hidden = true;
+            toggle.setAttribute('aria-expanded', 'false');
         }
 
         function initMap() {
@@ -630,6 +822,7 @@
 
             autoSaveData();  // ✅ Simpan ke localStorage
             updateTampilanLog();  // ✅ Gunakan nama fungsi yang benar
+            renderSuratWysiwyg();
         });
     });
 }
@@ -690,6 +883,9 @@
 
         function bukaModalTandaTangan() {
             const modal = document.getElementById('modal-ttd');
+            const editorModal = document.getElementById('modal-editor-ttd');
+            if (modal.parentElement !== document.body) document.body.appendChild(modal);
+            if (editorModal.parentElement !== document.body) document.body.appendChild(editorModal);
             modal.style.display = 'flex';
             setTimeout(() => initCanvas(), 100);
         }
@@ -1216,12 +1412,14 @@
             } else {
                 container.style.display = 'none';
             }
+            renderSuratWysiwyg();
         }
 
         function hapusTandaTangan() {
             showConfirm('Apakah Anda yakin ingin menghapus tanda tangan?', function() {
                 ttdData = null;
                 document.getElementById('preview-ttd').style.display = 'none';
+                renderSuratWysiwyg();
                 showToast('Tanda tangan telah dihapus.');
             });
         }
@@ -1392,6 +1590,7 @@
                 container.style.display = 'none';
                 grid.innerHTML = '';
                 counter.textContent = '0';
+                renderSuratWysiwyg();
                 return;
             }
 
@@ -1408,6 +1607,7 @@
                 `;
             });
             grid.innerHTML = html;
+            renderSuratWysiwyg();
         }
 
         function hapusFotoSatu(index) {
@@ -1627,22 +1827,29 @@ doc.text(nama, posXCenter, y, { align: 'center' });
         }
 
         // ============================================
-        // FUNGSI PROSES SURAT (LIHAT & CETAK)
+        // FUNGSI PROSES SURAT (LIHAT, CETAK & BAGIKAN)
         // ============================================
+        function validasiSuratSiapDiproses() {
+            if (daftarTitik.length === 0) {
+                showToast("Isi minimal satu titik koordinat!");
+                return false;
+            }
+
+            const nama = document.getElementById("pemohon-nama").value.trim();
+            const hp = document.getElementById("pemohon-hp").value.trim();
+            const desaVal = document.getElementById("lahan-desa-input").value.trim();
+            if (!nama || !hp || !desaVal) {
+                showToast("Harap lengkapi field mandatory (*): Nama, No HP, dan Desa/Kelurahan!");
+                return false;
+            }
+            return true;
+        }
+
         function prosesSurat(mode) {
             try {
-                if (daftarTitik.length === 0) {
-                    return showToast("Isi minimal satu titik koordinat!");
-                }
+                if (!validasiSuratSiapDiproses()) return;
 
                 const nama = document.getElementById("pemohon-nama").value.trim();
-                const hp = document.getElementById("pemohon-hp").value.trim();
-                const desaVal = document.getElementById("lahan-desa-input").value.trim();
-
-                if (!nama || !hp || !desaVal) {
-                    return showToast("Harap lengkapi field mandatory (*): Nama, No HP, dan Desa/Kelurahan!");
-                }
-
                 const doc = buatDokumenPDF();
 
                 if (mode === 'preview') {
@@ -1657,6 +1864,35 @@ doc.text(nama, posXCenter, y, { align: 'center' });
 
             } catch (err) {
                 showToast("Gagal memproses PDF: " + err.message);
+            }
+        }
+
+        async function shareSuratPDF() {
+            if (!validasiSuratSiapDiproses()) return;
+            if (!navigator.share || !navigator.canShare) {
+                return showToast("Browser ini tidak mendukung berbagi file PDF. Gunakan tombol Cetak.");
+            }
+
+            try {
+                const nama = document.getElementById("pemohon-nama").value.trim();
+                const fileName = `Surat_Permohonan_${nama.replace(/[^a-zA-Z0-9]/g, "_")}.pdf`;
+                const pdfBlob = buatDokumenPDF().output('blob');
+                const pdfFile = new File([pdfBlob], fileName, { type: 'application/pdf' });
+                const shareData = {
+                    title: 'Surat Permohonan',
+                    text: 'Surat permohonan beserta lampiran.',
+                    files: [pdfFile]
+                };
+
+                if (!navigator.canShare(shareData)) {
+                    return showToast("Perangkat ini tidak mendukung berbagi file PDF. Gunakan tombol Cetak.");
+                }
+
+                await navigator.share(shareData);
+            } catch (error) {
+                if (error.name !== 'AbortError') {
+                    showToast("Gagal membagikan PDF: " + error.message);
+                }
             }
         }
 
@@ -1893,6 +2129,16 @@ doc.text(nama, posXCenter, y, { align: 'center' });
             if (document.visibilityState === 'visible') startGPS();
         });
         window.addEventListener('pageshow', startGPS);
+        document.addEventListener('click', function(event) {
+            const dropdown = document.getElementById('map-actions-dropdown');
+            if (dropdown && !dropdown.contains(event.target)) tutupMenuPeta();
+        });
+        document.addEventListener('keydown', function(event) {
+            if (event.key === 'Escape') tutupMenuPeta();
+        });
+        const wysiwygPaper = document.getElementById('wysiwyg-paper');
+        wysiwygPaper.addEventListener('click', handleWysiwygAction);
+        wysiwygPaper.addEventListener('keydown', handleWysiwygAction);
         
         // Auto-save setiap 10 detik
         setInterval(autoSaveData, 10000);
@@ -3180,11 +3426,13 @@ function muatTtdKePreview(ttdId) {
             if (preview) preview.style.display = 'none';
             console.warn('TTD_ID ditemukan tapi gambar tidak ada:', ttdId);
         }
+        renderSuratWysiwyg();
     }).catch((err) => {
         console.error('Gagal memuat TTD:', err);
         ttdData = null;
         const preview = document.getElementById('preview-ttd');
         if (preview) preview.style.display = 'none';
+        renderSuratWysiwyg();
     });
 }
 

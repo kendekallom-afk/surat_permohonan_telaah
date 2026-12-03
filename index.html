@@ -116,8 +116,37 @@
         <!-- View Peta -->
         <div id="map-view" class="card">
             <div class="view-header">
-                <button type="button" class="btn-map" onclick="tampilkanView('gps')" title="Buka form surat">← Form Surat</button>
-                <div class="map-title">🗺️ Peta Lokasi GPS</div>
+                <button type="button" class="btn-map" onclick="tampilkanView('wysiwyg')" title="Buka form surat">← Form Surat</button>
+                <div class="map-title-dropdown" id="map-actions-dropdown">
+                    <button type="button" class="map-title map-title-toggle" id="map-actions-toggle" onclick="toggleMenuPeta()" aria-expanded="false" aria-controls="map-actions-menu">
+                        🗺️ Peta Lokasi GPS
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <path d="m6 9 6 6 6-6"></path>
+                        </svg>
+                    </button>
+                    <div class="map-action-menu" id="map-actions-menu" hidden>
+                        <button type="button" class="map-quick-button map-quick-open" onclick="tutupMenuPeta(); bukaPopupData(true)" title="Buka data tersimpan di peta" aria-label="Buka data tersimpan di peta">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v1"></path>
+                                <path d="M3 10h18l-2 9H5l-2-9Z"></path>
+                                <path d="m9 14 3-3 3 3"></path>
+                                <path d="M12 11v5"></path>
+                            </svg>
+                            <span class="map-action-label">Data tersimpan</span>
+                        </button>
+                        <button type="button" class="map-quick-button map-quick-save" onclick="tutupMenuPeta(); simpanTitikDariPetaDenganNama()" title="Simpan titik bernama" aria-label="Simpan titik bernama">
+                            <span aria-hidden="true">💾</span>
+                            <span class="map-action-label">Simpan titik</span>
+                        </button>
+                        <button type="button" class="map-quick-button map-quick-copy" onclick="tutupMenuPeta(); copyKoordinat()" title="Salin Semua Data dan Koordinat" aria-label="Salin Semua Data dan Koordinat">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
+                                <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+                            </svg>
+                            <span class="map-action-label">Salin data</span>
+                        </button>
+                    </div>
+                </div>
             </div>
             <div class="map-status">
                 Akurasi <span id="map-acc">-</span> m
@@ -136,14 +165,6 @@
                 <div class="map-crosshair" aria-hidden="true"><span class="map-crosshair-dot"></span></div>
                 <div id="map-crosshair-distance" class="map-crosshair-distance" aria-live="polite">— m</div>
                 <div class="map-quick-actions">
-                    <button type="button" class="map-quick-button map-quick-open" onclick="bukaPopupData(true)" title="Buka data tersimpan di peta" aria-label="Buka data tersimpan di peta">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                            <path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v1"></path>
-                            <path d="M3 10h18l-2 9H5l-2-9Z"></path>
-                            <path d="m9 14 3-3 3 3"></path>
-                            <path d="M12 11v5"></path>
-                        </svg>
-                    </button>
                     <button type="button" class="map-quick-button map-quick-delete" onclick="hapusSemuaTitik(true)" title="Hapus Semua Titik" aria-label="Hapus Semua Titik">
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                             <path d="M3 6h18"></path>
@@ -151,15 +172,6 @@
                             <path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"></path>
                             <line x1="10" y1="11" x2="10" y2="17"></line>
                             <line x1="14" y1="11" x2="14" y2="17"></line>
-                        </svg>
-                    </button>
-                    <button type="button" class="map-quick-button map-quick-save" onclick="simpanTitikDariPetaDenganNama()" title="Simpan titik bernama" aria-label="Simpan titik bernama">
-                        <span aria-hidden="true">💾</span>
-                    </button>
-                    <button type="button" class="map-quick-button map-quick-copy" onclick="copyKoordinat()" title="Salin Semua Data dan Koordinat" aria-label="Salin Semua Data dan Koordinat">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                            <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
-                            <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
                         </svg>
                     </button>
                     <button type="button" class="map-quick-button map-quick-share" onclick="shareKoordinat()" title="Salin dan bagikan data titik" aria-label="Salin dan bagikan data titik">
@@ -197,6 +209,9 @@
 
         <!-- Form Pemohon dengan Toggle -->
         <div id="form-view" class="card card-form view-hidden">
+            <button type="button" class="wysiwyg-open-button" onclick="tampilkanView('wysiwyg')" title="Buka editor surat">
+                📝 Buka Surat WYSIWYG
+            </button>
             <div class="form-toggle-header" onclick="toggleForm()">
                 <div style="font-size: 15px; font-weight: 700; color: var(--slate-800);">
                     📄 Data Pemohon & Lokasi
@@ -380,6 +395,84 @@
                     </div>
                 </div>
             </div>
+        </div>
+
+        <div id="wysiwyg-view" class="wysiwyg-view view-hidden">
+                    <div class="wysiwyg-toolbar">
+                        <button type="button" class="btn-map" onclick="tampilkanView('gps')">← Form Surat</button>
+                        <div class="wysiwyg-toolbar-title">Editor Surat Permohonan</div>
+                        <div class="wysiwyg-toolbar-actions">
+                            <button type="button" class="btn-map" onclick="prosesSurat('preview')">Lihat PDF</button>
+                            <button type="button" class="btn-map wysiwyg-print-button" onclick="prosesSurat('cetak')">Cetak</button>
+                            <button type="button" class="btn-map wysiwyg-share-button" onclick="shareSuratPDF()" title="Bagikan PDF surat beserta lampiran" aria-label="Bagikan PDF surat beserta lampiran">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                    <circle cx="18" cy="5" r="3"></circle>
+                                    <circle cx="6" cy="12" r="3"></circle>
+                                    <circle cx="18" cy="19" r="3"></circle>
+                                    <path d="m8.7 10.7 6.6-4.4"></path>
+                                    <path d="m8.7 13.3 6.6 4.4"></path>
+                                </svg>
+                            </button>
+                        </div>
+                    </div>
+                    <article class="wysiwyg-paper" id="wysiwyg-paper" aria-label="Editor visual surat permohonan">
+                        <div class="wysiwyg-date">Mamuju, <span id="wysiwyg-date"></span></div>
+
+                        <div class="wysiwyg-recipient">
+                            Yth. Kepala Dinas Lingkungan Hidup dan Kehutanan<br>
+                            Prov. Sulawesi Barat<br>
+                            Di -<br>
+                            &nbsp;&nbsp;&nbsp;&nbsp;Mamuju
+                        </div>
+
+                        <p class="wysiwyg-subject"><strong>Perihal: Permohonan Keterangan Status Kawasan Hutan</strong></p>
+                        <p>Yang bertanda tangan di bawah ini:</p>
+
+                        <div class="wysiwyg-applicant-fields">
+                            <div><span>Nama</span><span>:</span><span class="wysiwyg-editable" data-wysiwyg-field="pemohon-nama" role="button" tabindex="0"></span></div>
+                            <div><span>Pekerjaan</span><span>:</span><span class="wysiwyg-editable" data-wysiwyg-field="pemohon-pekerjaan" role="button" tabindex="0"></span></div>
+                            <div><span>Alamat</span><span>:</span><span class="wysiwyg-editable" data-wysiwyg-field="pemohon-alamat" role="button" tabindex="0"></span></div>
+                            <div><span>No. Hp</span><span>:</span><span class="wysiwyg-editable" data-wysiwyg-field="pemohon-hp" role="button" tabindex="0"></span></div>
+                            <div><span>Untuk Keperluan</span><span>:</span><span class="wysiwyg-editable" data-wysiwyg-field="pemohon-keperluan" role="button" tabindex="0"></span></div>
+                        </div>
+
+                        <p class="wysiwyg-narrative">
+                            Dengan ini mengajukan Permohonan Kepada Bapak Kepala Dinas Lingkungan Hidup dan Kehutanan atas Status Lahan / Kawasan Hutan atas lokasi kami yang terletak di
+                            <span class="wysiwyg-editable" data-wysiwyg-field="lahan-jalan" role="button" tabindex="0"></span>,
+                            <span id="wysiwyg-label-wilayah">Kelurahan/Desa</span>
+                            <span class="wysiwyg-editable" data-wysiwyg-field="lahan-desa-input" role="button" tabindex="0"></span>,
+                            Kecamatan <span class="wysiwyg-editable" data-wysiwyg-field="lahan-kec" role="button" tabindex="0"></span>,
+                            Kabupaten <span class="wysiwyg-editable" data-wysiwyg-field="lahan-kab" role="button" tabindex="0"></span>.
+                        </p>
+
+                        <p>Dengan titik koordinat lokasi yang dimohonkan sebagai berikut:</p>
+                        <table class="wysiwyg-coordinates">
+                            <thead>
+                                <tr><th>No</th><th>Koordinat (Longitude, Latitude)</th></tr>
+                            </thead>
+                            <tbody id="wysiwyg-coordinate-rows"></tbody>
+                        </table>
+
+                        <p class="wysiwyg-closing">Demikian permohonan ini saya buat, atas perkenannya kami ucapkan terimakasih.</p>
+
+                        <div class="wysiwyg-signature-block">
+                            <div>Yang bermohon,</div>
+                            <div class="wysiwyg-signature wysiwyg-editable" id="wysiwyg-signature" data-wysiwyg-signature role="button" tabindex="0" aria-label="Klik untuk membuat atau mengubah tanda tangan"></div>
+                            <div class="wysiwyg-signature-name wysiwyg-editable" data-wysiwyg-field="pemohon-nama" role="button" tabindex="0"></div>
+                        </div>
+
+                        <div class="wysiwyg-notes">
+                            <strong>Nb.</strong><br>
+                            1. Melampirkan Foto copy KTP Pemohon<br>
+                            2. Alas Hak Berupa Fotocopy SHM/Sporadik
+                        </div>
+                    </article>
+                    <div class="wysiwyg-after-letter-actions">
+                        <button type="button" class="btn-map wysiwyg-attachment-button" onclick="tampilkanPilihanFoto()" title="Tambah lampiran foto">
+                            📎 Tambah Lampiran
+                        </button>
+                    </div>
+                    <div id="wysiwyg-attachment-pages"></div>
         </div>
     </div>
 
