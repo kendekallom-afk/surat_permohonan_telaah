@@ -8,11 +8,16 @@
 - **Koneksi Internet** untuk mengakses CDN library (jika library lokal tidak tersedia)
 - **Izin Lokasi** harus diaktifkan untuk fitur GPS
 
+### Cache & penggunaan offline
+- Service worker aktif saat aplikasi dibuka melalui **HTTPS** atau **localhost**; membuka `index.html` langsung dengan `file://` tidak mendukung service worker.
+- Chrome memakai estimasi kecepatan unduh (`downlink`), bukan persentase sinyal Wi-Fi/seluler: di atas **4 Mbps** (40% dari acuan 10 Mbps) aplikasi memprioritaskan hosting, sedangkan pada atau di bawahnya aplikasi memprioritaskan cache.
+- Jika data belum ada di cache, aplikasi tetap mencoba mengambilnya dari jaringan. Tile peta yang pernah dimuat juga disimpan terbatas untuk penggunaan offline.
+
 ### Langkah Penggunaan
 
 1. **Buka Aplikasi**
-   - Buka file `index.html` di browser
-   - Atau akses melalui [GitHub Pages](https://kendekallom-afk.github.io/surat_permohonan_telaah)
+   - Akses melalui [GitHub Pages](https://kendekallom-afk.github.io/surat_permohonan_telaah) atau server lokal melalui `localhost`
+   - Untuk menerapkan pembaruan service worker yang baru terpasang, muat ulang halaman
 
 2. **Tunggu GPS Terkunci**
    - Tunggu hingga sinyal GPS menunjukkan "Sangat Kuat" atau "Bagus"

@@ -635,6 +635,39 @@
             font-weight: 700;
             white-space: nowrap;
         }
+        .gps-puck-marker {
+            border: 0;
+            background: transparent;
+        }
+        .gps-puck {
+            width: 40px;
+            height: 40px;
+            filter: drop-shadow(0 1px 3px rgba(15, 23, 42, 0.55));
+            transform-origin: center;
+        }
+        .gps-puck svg {
+            display: block;
+            width: 100%;
+            height: 100%;
+            overflow: visible;
+        }
+        .gps-puck path {
+            fill: #2563eb;
+            stroke: #fff;
+            stroke-width: 2;
+            stroke-linejoin: round;
+        }
+        .gps-puck circle {
+            fill: #2563eb;
+            stroke: #2563eb;
+            stroke-width: 2;
+        }
+        .gps-puck:not(.gps-puck--oriented) path {
+            display: none;
+        }
+        .gps-puck--oriented circle {
+            fill: #fff;
+        }
         .map-status {
             display: flex;
             align-items: center;

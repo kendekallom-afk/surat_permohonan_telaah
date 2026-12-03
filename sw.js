@@ -1,20 +1,30 @@
 /**
  * Service Worker - mGPS Point
- * Strategi: Network First (update cache saat online) → Cache Fallback (offline)
+ * Strategi adaptif: jaringan kuat memakai Network First, jaringan lemah Cache First.
  */
-const CACHE_NAME = 'mgps-point-v2';
+const CACHE_NAME = 'mgps-point-v3';
+const MAP_TILE_CACHE_NAME = 'mgps-point-map-tiles-v1';
+const STRONG_NETWORK_THRESHOLD_MBPS = 4;
+let reportedDownlinkMbps = null;
 const ASSETS_TO_CACHE = [
   './',
   './index.html',
-  './sw.js',
   './css/style.css',
   './js/app.js',
   './assets/M.png',
   './assets/Mlogo.png',
-  './mgps_v1.0_beta/lib/jspdf.umd.min.js',
-  './mgps_v1.0_beta/lib/jspdf.plugin.autotable.min.js',
-  './mgps_v1.0_beta/font/Roboto/roboto.css'
+  './lib/jspdf.umd.min.js',
+  './lib/jspdf.plugin.autotable.min.js',
+  './font/Roboto/roboto.css'
 ];
+
+function hasStrongNetwork() {
+  const connection = self.navigator && self.navigator.connection;
+  const downlink = reportedDownlinkMbps !== null
+    ? reportedDownlinkMbps
+    : connection && connection.downlink;
+  return Number.isFinite(downlink) && downlink > STRONG_NETWORK_THRESHOLD_MBPS;
+}
 
 // Install: precache core assets
 self.addEventListener('install', (event) => {
@@ -35,13 +45,21 @@ self.addEventListener('install', (event) => {
   );
 });
 
+// Chrome reports estimated downlink in Mbps through the controlled page.
+self.addEventListener('message', (event) => {
+  if (!event.data || event.data.type !== 'CONNECTION_QUALITY') return;
+  reportedDownlinkMbps = Number.isFinite(event.data.downlinkMbps)
+    ? event.data.downlinkMbps
+    : null;
+});
+
 // Activate: hapus cache lama
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches.keys().then((keys) => {
       return Promise.all(
         keys
-          .filter((key) => key !== CACHE_NAME)
+          .filter((key) => ![CACHE_NAME, MAP_TILE_CACHE_NAME].includes(key))
           .map((key) => {
             console.log('[SW] Deleting old cache:', key);
             return caches.delete(key);
@@ -51,7 +69,7 @@ self.addEventListener('activate', (event) => {
   );
 });
 
-// Fetch: Network First → Cache Fallback
+// Fetch: adaptif berdasarkan estimasi downlink Chrome, dengan fallback cache/network.
 self.addEventListener('fetch', (event) => {
   // Hanya handle GET requests
   if (event.request.method !== 'GET') return;
@@ -61,23 +79,44 @@ self.addEventListener('fetch', (event) => {
   // Skip non-http(s) schemes
   if (!url.protocol.startsWith('http')) return;
 
+  const isMapTile = url.hostname === 'mt1.google.com' && event.request.destination === 'image';
+
   event.respondWith(
     (async () => {
-      try {
-        // Coba network dulu (untuk update cache)
-        const networkResponse = await fetch(event.request);
+      const cachedResponse = await caches.match(event.request);
+      if (!hasStrongNetwork() && cachedResponse) {
+        return cachedResponse;
+      }
 
-        // Jika sukses, update cache (hanya untuk same-origin atau CDN yang kita butuhkan)
-        if (networkResponse && networkResponse.ok) {
-          const cache = await caches.open(CACHE_NAME);
-          // Cache response clone
-          cache.put(event.request, networkResponse.clone()).catch(() => {});
+      try {
+        // Jaringan kuat: revalidasi ke hosting/CDN sebelum memperbarui cache.
+        const networkResponse = await fetch(
+          event.request,
+          hasStrongNetwork() ? { cache: 'no-cache' } : undefined
+        );
+
+        // Respons tile Google biasanya opaque, tetapi tetap dapat disimpan di Cache API.
+        if (networkResponse && (networkResponse.ok || (isMapTile && networkResponse.type === 'opaque'))) {
+          try {
+            const cacheName = isMapTile ? MAP_TILE_CACHE_NAME : CACHE_NAME;
+            const cache = await caches.open(cacheName);
+            await cache.put(event.request, networkResponse.clone());
+
+            if (isMapTile) {
+              const tileRequests = (await cache.keys()).filter((request) => {
+                const tileUrl = new URL(request.url);
+                return tileUrl.hostname === 'mt1.google.com';
+              });
+              await Promise.all(tileRequests.slice(0, Math.max(0, tileRequests.length - 300)).map((request) => cache.delete(request)));
+            }
+          } catch (cacheError) {
+            console.warn('[SW] Failed to update cache:', event.request.url, cacheError);
+          }
         }
 
         return networkResponse;
       } catch (err) {
-        // Offline / network gagal → ambil dari cache
-        const cachedResponse = await caches.match(event.request);
+        // Offline, jaringan lemah tanpa cache, atau fetch gagal → gunakan cache bila ada.
         if (cachedResponse) {
           return cachedResponse;
         }

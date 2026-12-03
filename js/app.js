@@ -61,6 +61,7 @@
         let currentLat = null, currentLng = null, currentAcc = null, watchID = null;
         let daftarTitik = [];
         let mapInstance = null, currentMarker = null, savedPointsLayer = null, savedRecordLayer = null, mapHasCentered = false;
+        let currentHeading = null, compassStarted = false;
         let searchMarker = null;
         let matchedTipe = null;
         let ttdData = null;
@@ -264,17 +265,19 @@
 
             const position = [Number(currentLat), Number(currentLng)];
             if (!currentMarker) {
-                currentMarker = L.circleMarker(position, {
-                    radius: 8,
-                    color: '#ffffff',
-                    weight: 3,
-                    fillColor: '#2563eb',
-                    fillOpacity: 1,
-                    pane: 'overlayPane'
-                }).addTo(mapInstance).bindPopup('Lokasi GPS aktif');
+                const puckIcon = L.divIcon({
+                    className: 'gps-puck-marker',
+                    html: '<div class="gps-puck" aria-hidden="true"><svg viewBox="0 0 40 40"><path d="M20 3 30 28 20 22 10 28Z"></path><circle cx="20" cy="21" r="5"></circle></svg></div>',
+                    iconSize: [40, 40],
+                    iconAnchor: [20, 20]
+                });
+                currentMarker = L.marker(position, { icon: puckIcon, keyboard: false })
+                    .addTo(mapInstance)
+                    .bindPopup('Lokasi GPS aktif');
             } else {
                 currentMarker.setLatLng(position);
             }
+            perbaruiArahPuck();
 
             if (!mapHasCentered) {
                 mapInstance.setView(position, 18);
@@ -291,7 +294,60 @@
             return 1;
         }
 
-        function pusatkanPetaKeGPS() {
+        function perbaruiArahPuck() {
+            const puck = currentMarker && currentMarker.getElement()
+                ? currentMarker.getElement().querySelector('.gps-puck')
+                : null;
+            if (!puck) return;
+            puck.classList.toggle('gps-puck--oriented', currentHeading !== null);
+            if (currentHeading === null) return;
+            puck.style.transform = `rotate(${currentHeading}deg)`;
+            puck.setAttribute('aria-label', `Arah kompas ${Math.round(currentHeading)} derajat`);
+        }
+
+        function tanganiArahPerangkat(event) {
+            let heading = Number.isFinite(event.webkitCompassHeading)
+                ? event.webkitCompassHeading
+                : event.absolute && Number.isFinite(event.alpha)
+                    ? 360 - event.alpha
+                    : null;
+            if (heading === null) return;
+            currentHeading = ((heading % 360) + 360) % 360;
+            perbaruiArahPuck();
+        }
+
+        async function aktifkanKompas() {
+            if (compassStarted) return true;
+            if (!window.isSecureContext) {
+                showToast('Kompas memerlukan koneksi aman (HTTPS) dan izin sensor perangkat.');
+                return false;
+            }
+            if (!window.DeviceOrientationEvent) {
+                showToast('Perangkat ini tidak menyediakan sensor kompas.');
+                return false;
+            }
+
+            try {
+                if (typeof window.DeviceOrientationEvent.requestPermission === 'function') {
+                    const izin = await window.DeviceOrientationEvent.requestPermission();
+                    if (izin !== 'granted') {
+                        showToast('Izin kompas tidak diberikan. Aktifkan izin sensor gerak untuk menggunakan kompas.');
+                        return false;
+                    }
+                }
+                window.addEventListener('deviceorientation', tanganiArahPerangkat);
+                window.addEventListener('deviceorientationabsolute', tanganiArahPerangkat);
+                compassStarted = true;
+                return true;
+            } catch (error) {
+                console.error('Gagal mengaktifkan sensor kompas:', error);
+                showToast('Kompas tidak dapat diaktifkan: ' + error.message);
+                return false;
+            }
+        }
+
+        async function pusatkanPetaKeGPS() {
+            await aktifkanKompas();
             if (!currentLat || !currentLng) return showToast('Tunggu hingga sinyal GPS terunci!');
             initMap();
             mapInstance.setBearing(0);
@@ -1729,10 +1785,42 @@ doc.text(nama, posXCenter, y, { align: 'center' });
         // SERVICE WORKER REGISTRATION
         // ============================================
         if ('serviceWorker' in navigator) {
+            const connectionInfo = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
+            const reportConnectionQuality = function(worker) {
+                if (!worker) return;
+                const downlinkMbps = connectionInfo && Number.isFinite(connectionInfo.downlink)
+                    ? connectionInfo.downlink
+                    : null;
+                try {
+                    worker.postMessage({ type: 'CONNECTION_QUALITY', downlinkMbps: downlinkMbps });
+                } catch (err) {
+                    console.warn('[SW] Could not report connection quality:', err);
+                }
+            };
+
             window.addEventListener('load', function() {
-                navigator.serviceWorker.register('./sw.js')
+                navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' })
                     .then(function(reg) {
                         console.log('[SW] Registered successfully. Scope:', reg.scope);
+                        reportConnectionQuality(reg.active);
+                        navigator.serviceWorker.addEventListener('controllerchange', function() {
+                            reportConnectionQuality(navigator.serviceWorker.controller);
+                        });
+                        if (connectionInfo && typeof connectionInfo.addEventListener === 'function') {
+                            connectionInfo.addEventListener('change', function() {
+                                reportConnectionQuality(navigator.serviceWorker.controller || reg.active);
+                            });
+                        }
+                        navigator.serviceWorker.ready
+                            .then(function(readyReg) {
+                                reportConnectionQuality(readyReg.active);
+                            })
+                            .catch(function(err) {
+                                console.warn('[SW] Could not sync connection quality:', err);
+                            });
+                        return reg.update().catch(function(err) {
+                            console.warn('[SW] Update check failed:', err);
+                        });
                     })
                     .catch(function(err) {
                         console.warn('[SW] Registration failed:', err);
