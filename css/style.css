@@ -434,6 +434,13 @@
             border: none;
             cursor: pointer;
         }
+        .btn-map-header {
+            padding: 9px 14px;
+            border-radius: 10px;
+            font-size: 15px;
+            font-weight: 700;
+            box-shadow: 0 2px 6px rgba(29, 78, 216, 0.3);
+        }
         .map-wrap {
             position: relative;
             overflow: hidden;
@@ -441,40 +448,100 @@
             border-radius: 8px;
         }
         #map-view {
-            width: 100vw;
-            margin-left: calc(50% - 50vw);
-            padding-left: 0;
-            padding-right: 0;
-            border-left: none;
-            border-right: none;
+            position: fixed;
+            inset: 0;
+            z-index: 2000;
+            width: 100%;
+            height: 100vh;
+            height: 100dvh;
+            margin: 0;
+            padding: 0;
+            border: 0;
             border-radius: 0;
+            overflow: hidden;
+            box-shadow: none;
+            background: #e2e8f0;
         }
         #map-view .view-header,
         #map-view .map-status {
-            margin-left: 12px;
-            margin-right: 12px;
+            position: absolute;
+            z-index: 1100;
+            left: 10px;
+            margin: 0;
+        }
+        #map-view .view-header {
+            top: max(10px, env(safe-area-inset-top));
+            right: 10px;
+            padding: 0;
+            border: 0;
+            background: transparent;
+            box-shadow: none;
+        }
+        #map-view .view-header .btn-map {
+            padding: 8px 12px;
+            font-size: 14px;
+            font-weight: 600;
+        }
+        #map-view .map-title {
+            padding: 8px 10px;
+            border: 1px solid rgba(226, 232, 240, 0.9);
+            border-radius: 10px;
+            background: rgba(255, 255, 255, 0.94);
+            box-shadow: 0 2px 8px rgba(15, 23, 42, 0.2);
+        }
+        #map-view .map-status {
+            top: auto;
+            bottom: max(10px, env(safe-area-inset-bottom));
+            max-width: calc(100% - 145px);
+            padding: 6px 9px;
+            border: 1px solid rgba(226, 232, 240, 0.9);
+            border-radius: 10px;
+            background: rgba(255, 255, 255, 0.94);
+            box-shadow: 0 2px 8px rgba(15, 23, 42, 0.2);
+            font-size: 11px;
+            line-height: 1.35;
         }
         #map {
-            height: min(68vh, 560px);
-            min-height: 340px;
+            height: 100%;
+            min-height: 0;
             width: 100%;
+        }
+        #map-view .map-wrap {
+            position: absolute;
+            inset: 0;
+            border: 0;
+            border-radius: 0;
+        }
+        #map-view .leaflet-top.leaflet-left {
+            top: auto;
+            bottom: calc(310px + env(safe-area-inset-bottom));
+            left: auto;
+            right: 10px;
+            margin: 0;
+        }
+        #map-view .leaflet-control-zoom a {
+            width: 40px;
+            height: 40px;
+            font-size: 24px;
+            line-height: 40px;
         }
         .map-overlay-actions {
             position: absolute;
-            bottom: 10px;
-            left: 10px;
-            right: auto;
+            top: auto;
+            bottom: calc(100px + env(safe-area-inset-bottom));
+            left: auto;
+            right: 10px;
             z-index: 1000;
             display: flex;
-            flex-direction: row;
+            flex-direction: column-reverse;
             justify-content: flex-start;
-            gap: 8px;
+            gap: 28px;
             pointer-events: none;
         }
         .map-search {
             position: absolute;
-            top: 10px;
-            right: 10px;
+            top: calc(max(10px, env(safe-area-inset-top)) + 58px);
+            left: 10px;
             z-index: 1000;
             display: flex;
             width: min(290px, calc(100% - 20px));
@@ -504,10 +571,28 @@
             cursor: pointer;
         }
         .map-overlay-actions .btn {
-            width: auto;
-            padding: 8px 10px;
+            width: 40px;
+            height: 40px;
+            padding: 8px;
+            border-radius: 9px;
             box-shadow: 0 2px 8px rgba(15, 23, 42, 0.25);
             pointer-events: auto;
+        }
+        .map-overlay-actions .btn svg {
+            display: block;
+            width: 22px;
+            height: 22px;
+            flex: 0 0 auto;
+        }
+        .map-overlay-actions .btn-green {
+            width: 50px;
+            height: 50px;
+            padding: 11px;
+            transform: translateY(-21px);
+        }
+        .map-overlay-actions .btn-green svg {
+            width: 28px;
+            height: 28px;
         }
         .map-crosshair {
             position: absolute;
@@ -551,18 +636,60 @@
         }
         .map-status {
             display: flex;
-            gap: 8px;
-            flex-wrap: wrap;
-            margin-bottom: 10px;
+            align-items: center;
+            gap: 5px;
+        }
+        .map-quick-actions {
+            position: absolute;
+            z-index: 1000;
+            top: calc(33.333% - 120px);
+            right: 10px;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+            pointer-events: none;
+        }
+        .map-quick-button {
+            display: flex;
+            width: 40px;
+            height: 40px;
+            align-items: center;
+            justify-content: center;
+            padding: 8px;
+            border: 0;
+            border-radius: 9px;
+            box-shadow: 0 2px 8px rgba(15, 23, 42, 0.25);
+            cursor: pointer;
+            pointer-events: auto;
+        }
+        .map-quick-delete {
+            background: var(--danger);
+            color: #fff;
+        }
+        .map-quick-open {
+            background: var(--primary);
+            color: #fff;
+        }
+        .map-quick-save,
+        .map-quick-copy {
+            background: #fff;
+            color: var(--slate-800);
+        }
+        .map-quick-button svg,
+        .map-quick-button span {
+            display: block;
+            width: 22px;
+            height: 22px;
+        }
+        .map-quick-button span {
+            font-size: 19px;
+            line-height: 22px;
+        }
+        .map-status-separator {
+            color: var(--slate-600);
         }
         @media (max-width: 500px) {
-            #map-view .view-header,
-            #map-view .map-status {
-                margin-left: 10px;
-                margin-right: 10px;
-            }
-            .map-search { top: 10px; left: auto; right: 10px; width: 70%; }
-            .map-overlay-actions .btn { width: auto; }
+            .map-search { width: min(290px, calc(100% - 20px)); }
         }
 /* ============================================================
    POPUP DATA TERSIMPAN

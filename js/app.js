@@ -60,7 +60,7 @@
         // ============================================
         let currentLat = null, currentLng = null, currentAcc = null, watchID = null;
         let daftarTitik = [];
-        let mapInstance = null, currentMarker = null, savedPointsLayer = null, mapHasCentered = false;
+        let mapInstance = null, currentMarker = null, savedPointsLayer = null, savedRecordLayer = null, mapHasCentered = false;
         let searchMarker = null;
         let matchedTipe = null;
         let ttdData = null;
@@ -237,6 +237,7 @@
                 attribution: '&copy; Google'
             }).addTo(mapInstance);
             savedPointsLayer = L.layerGroup().addTo(mapInstance);
+            savedRecordLayer = L.layerGroup().addTo(mapInstance);
             updateMapPosition();
             renderSavedPointsOnMap();
         }
@@ -273,7 +274,10 @@
             initMap();
             mapInstance.setBearing(0);
             mapInstance.setView([Number(currentLat), Number(currentLng)], 18);
-            if (currentMarker) currentMarker.openPopup();
+            if (currentMarker) {
+                currentMarker.openPopup();
+                setTimeout(() => currentMarker.closePopup(), 2000);
+            }
         }
 
         async function cariAlamat(event) {
@@ -330,6 +334,50 @@
             if (!mapInstance) return showToast('Peta belum siap.');
             const center = mapInstance.getCenter();
             simpanTitikDenganKoordinat(center.lat, center.lng, currentAcc || '-');
+        }
+
+        function simpanTitikDariPetaDenganNama() {
+            if (!mapInstance) return showToast('Peta belum siap.');
+            if (daftarTitik.length === 0) {
+                return showToast('Belum ada titik untuk disimpan.');
+            }
+
+            showPrompt('Masukkan nama untuk data tersimpan:', '', function (nama) {
+                const namaData = nama.trim();
+                if (!namaData) return showToast('Nama wajib diisi.');
+
+                const waktuAmbil = new Date();
+                const titik = daftarTitik.map((item, index) => ({
+                    no_titik: index + 1,
+                    longitude: Number(item.lng),
+                    latitude: Number(item.lat),
+                    akurasi: Number(item.acc) || 0,
+                    waktu_ambil: gabungTanggalJam(item.waktu)
+                }));
+
+                buatIdSurat().then((idSurat) => {
+                    return dbSimpanSurat({
+                        id_surat: idSurat,
+                        tanggal_dibuat: waktuAmbil.toISOString(),
+                        nama_pemohon: namaData,
+                        pekerjaan: '',
+                        no_hp: '',
+                        alamat_ktp: '',
+                        keperluan: '',
+                        jalan_dusun: '',
+                        desa: '',
+                        kecamatan: '',
+                        kabupaten: '',
+                        ttd_id: '',
+                        titik
+                    });
+                }).then(() => {
+                    showToast(`✅ ${titik.length} titik berhasil disimpan dengan nama "${namaData}".`);
+                }).catch((err) => {
+                    console.error('Gagal menyimpan data titik ke Data Tersimpan:', err);
+                    showToast('Gagal menyimpan data titik: ' + err.message);
+                });
+            });
         }
 
         // ============================================
@@ -422,14 +470,14 @@
     return simpanTitikDenganKoordinat(currentLat, currentLng, currentAcc);
 }
 
-        function simpanTitikDenganKoordinat(lat, lng, acc) {
+        function simpanTitikDenganKoordinat(lat, lng, acc, nama) {
     if (!Number.isFinite(Number(lat)) || !Number.isFinite(Number(lng))) {
         showToast("Koordinat titik tidak valid!");
         return false;
     }
 
     const titik = {
-        nama: `Titik ${nomorTitikBerikutnya()}`,
+        nama: nama || `Titik ${nomorTitikBerikutnya()}`,
         lat: Number(lat).toFixed(6),
         lng: Number(lng).toFixed(6),
         acc: acc,
@@ -512,7 +560,7 @@
             renderSavedPointsOnMap();
         }
 
-        function hapusSemuaTitik() {
+        function hapusSemuaTitik(tetapDiPeta = false) {
     if (daftarTitik.length === 0) {
         showToast('Belum ada titik yang bisa dihapus.');
         return;
@@ -523,8 +571,9 @@
         localStorage.removeItem('daftarTitik');
         updateTampilanLog();
 
-        // Panggil mulaiSuratBaru untuk tawarkan kosongkan form juga
-        mulaiSuratBaru();
+        if (!tetapDiPeta) {
+            mulaiSuratBaru();
+        }
     });
 }
         // ============================================
@@ -2505,8 +2554,10 @@ function simpanHasilImport(hasil) {
    ============================================================ */
 
 let _daftarSuratCache = []; // cache hasil getAll() untuk filter & render
+let _bukaDataKePeta = false;
 
-function bukaPopupData() {
+function bukaPopupData(untukPeta = false) {
+    _bukaDataKePeta = untukPeta;
     const modal = document.getElementById('modal-data-tersimpan');
     if (modal) modal.style.display = 'flex';
     muatDaftarData();
@@ -2527,6 +2578,60 @@ function pasangKlikLuarPopupData() {
 function tutupPopupData() {
     const modal = document.getElementById('modal-data-tersimpan');
     if (modal) modal.style.display = 'none';
+    _bukaDataKePeta = false;
+}
+
+function bukaTitikTersimpanDiPeta(idSurat) {
+    if (!idSurat) return;
+
+    dbAmbilSurat(idSurat).then((surat) => {
+        if (!surat) {
+            showToast('Data tidak ditemukan.');
+            return;
+        }
+
+        const titikValid = (surat.titik || []).filter((t) =>
+            Number.isFinite(Number(t.latitude)) && Number.isFinite(Number(t.longitude))
+        );
+        if (titikValid.length === 0) {
+            tutupPopupData();
+            showToast('Data ini tidak memiliki titik koordinat.');
+            return;
+        }
+
+        initMap();
+        savedRecordLayer.clearLayers();
+        const posisiTitik = [];
+        titikValid.forEach((t, index) => {
+            const posisi = [Number(t.latitude), Number(t.longitude)];
+            posisiTitik.push(posisi);
+            const nomor = t.no_titik || index + 1;
+            L.marker(posisi, { rotateWithView: true })
+                .bindTooltip(`Titik ${nomor}`, {
+                    permanent: true,
+                    direction: 'top',
+                    offset: [0, -28],
+                    className: 'map-point-label'
+                })
+                .bindPopup(
+                    `<b>${escapeHtml(surat.nama_pemohon || 'Data tersimpan')} — Titik ${nomor}</b><br>` +
+                    `${posisi[1]}, ${posisi[0]}<br>Akurasi: ${Number(t.akurasi) || 0} m`
+                )
+                .addTo(savedRecordLayer);
+        });
+
+        tutupPopupData();
+        tampilkanView('map');
+        if (posisiTitik.length === 1) {
+            mapInstance.setView(posisiTitik[0], 18);
+        } else {
+            mapInstance.fitBounds(L.latLngBounds(posisiTitik), { padding: [60, 60], maxZoom: 18 });
+        }
+        showToast(`✅ ${posisiTitik.length} titik dari "${surat.nama_pemohon || 'Data tersimpan'}" ditampilkan di peta.`);
+    }).catch((err) => {
+        console.error('Gagal membuka titik tersimpan di peta:', err);
+        showToast('Gagal membuka titik: ' + err.message);
+    });
 }
 
 function muatDaftarData() {
@@ -2593,7 +2698,11 @@ function renderDaftarData(daftar) {
             // Abaikan klik pada checkbox
             if (ev.target.classList.contains('item-checkbox')) return;
             const id = el.getAttribute('data-id');
-            bukaSuratKeForm(id);
+            if (_bukaDataKePeta) {
+                bukaTitikTersimpanDiPeta(id);
+            } else {
+                bukaSuratKeForm(id);
+            }
         });
     });
 }
@@ -2692,6 +2801,9 @@ function inisialisasiDatabase() {
 
 // Jalankan saat halaman siap
 document.addEventListener('DOMContentLoaded', inisialisasiDatabase);
+document.addEventListener('DOMContentLoaded', () => {
+    initMap();
+});
 
 /* ============================================================
    SIMPAN KE DAFTAR — dari form ke IndexedDB
