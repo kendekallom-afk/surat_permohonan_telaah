@@ -64,7 +64,14 @@
         let currentHeading = null, compassStarted = false;
         let matchedTipe = null;
         let ttdData = null;
+        let ttdAktifId = '';
+        let ttdDihapus = false;
         let daftarFoto = [];
+        let dataTersimpanAktif = null;
+        let dataTersimpanDihapus = false;
+        let aksiDialogEkspor = 'export';
+        let dataTersimpanUntukDibagikan = null;
+        let callbackSimpanData = null;
 
         // Variabel untuk Editor Foto
         let fotoAsli = null;
@@ -100,7 +107,7 @@
             newNo.onclick = function () { modal.style.display = 'none'; };
         }
 
-        function showPrompt(msg, defaultVal, onSubmit) {
+        function showPrompt(msg, defaultVal, onSubmit, onDelete) {
             const modal = document.getElementById('custom-prompt-modal');
             document.getElementById('custom-prompt-msg').innerText = msg;
             const inputEl = document.getElementById('custom-prompt-input');
@@ -110,11 +117,15 @@
 
             const okBtn = document.getElementById('custom-prompt-ok');
             const cancelBtn = document.getElementById('custom-prompt-cancel');
+            const deleteBtn = document.getElementById('custom-prompt-delete');
 
             const newOk = okBtn.cloneNode(true);
             const newCancel = cancelBtn.cloneNode(true);
+            const newDelete = deleteBtn.cloneNode(true);
             okBtn.parentNode.replaceChild(newOk, okBtn);
             cancelBtn.parentNode.replaceChild(newCancel, cancelBtn);
+            deleteBtn.parentNode.replaceChild(newDelete, deleteBtn);
+            newDelete.style.display = typeof onDelete === 'function' ? 'flex' : 'none';
 
             newOk.onclick = function () {
                 const val = inputEl.value;
@@ -122,6 +133,10 @@
                 onSubmit(val);
             };
             newCancel.onclick = function () { modal.style.display = 'none'; };
+            newDelete.onclick = function () {
+                modal.style.display = 'none';
+                onDelete();
+            };
         }
 
         window.onerror = function (msg, url, line) {
@@ -286,6 +301,7 @@
                 'lahan-kec': 'kecamatan',
                 'lahan-kab': 'kabupaten dan provinsi'
             };
+            const fieldWajib = new Set(['pemohon-nama', 'pemohon-hp', 'lahan-desa-input']);
 
             paper.querySelectorAll('[data-wysiwyg-field]').forEach((element) => {
                 const fieldId = element.dataset.wysiwygField;
@@ -293,9 +309,10 @@
                 if (!input) return;
 
                 const value = input.value.trim();
-                element.textContent = value || `Klik untuk mengisi ${fieldLabels[fieldId]}`;
+                const wajib = fieldWajib.has(fieldId);
+                element.textContent = value || `Klik untuk mengisi ${fieldLabels[fieldId]}${wajib ? '*' : ''}`;
                 element.classList.toggle('wysiwyg-placeholder', !value);
-                element.setAttribute('aria-label', `${fieldLabels[fieldId]}: ${value || 'belum diisi'}. Klik untuk mengubah.`);
+                element.setAttribute('aria-label', `${fieldLabels[fieldId]}${wajib ? ' wajib diisi' : ''}: ${value || 'belum diisi'}. Klik untuk mengubah.`);
             });
 
             const dateElement = document.getElementById('wysiwyg-date');
@@ -319,7 +336,7 @@
                 const emptyCell = document.createElement('td');
                 emptyCell.colSpan = 3;
                 emptyCell.className = 'wysiwyg-coordinate-empty';
-                emptyCell.textContent = 'Belum ada titik koordinat. Tambahkan titik terlebih dahulu.';
+                emptyCell.textContent = 'Belum ada titik koordinat*. Tambahkan titik terlebih dahulu.';
                 emptyRow.appendChild(emptyCell);
                 rows.appendChild(emptyRow);
             } else {
@@ -475,6 +492,10 @@
                 touchRotate: true,
                 rotateControl: false
             }).setView([-2.672878, 118.848438], 13);
+            mapInstance.attributionControl.setPrefix(
+                '<span id="map-crosshair-coordinates" class="map-crosshair-coordinates" title="Koordinat crosshair (longitude, latitude)">—, —</span> | ' +
+                '<a href="https://leafletjs.com" title="A JavaScript library for interactive maps">Leaflet</a>'
+            );
             mapInstance.on('move', updateMapCrosshairDistance);
             L.tileLayer('https://mt1.google.com/vt/lyrs=y&x={x}&y={y}&z={z}', {
                 maxZoom: 21,
@@ -483,6 +504,7 @@
             savedPointsLayer = L.layerGroup().addTo(mapInstance);
             savedRecordLayer = L.layerGroup().addTo(mapInstance);
             updateMapPosition();
+            updateMapCrosshairDistance();
             renderSavedPointsOnMap();
         }
 
@@ -531,13 +553,24 @@
 
         function updateMapCrosshairDistance() {
             const distanceLabel = document.getElementById('map-crosshair-distance');
-            if (!distanceLabel || !mapInstance || !Number.isFinite(Number(currentLat)) || !Number.isFinite(Number(currentLng))) {
+            if (!mapInstance) {
+                if (distanceLabel) distanceLabel.textContent = '— m';
+                return;
+            }
+
+            const center = mapInstance.getCenter();
+            const coordinateLabel = document.getElementById('map-crosshair-coordinates');
+            if (coordinateLabel) {
+                coordinateLabel.textContent = `${center.lng.toFixed(6)}, ${center.lat.toFixed(6)}`;
+            }
+
+            if (!distanceLabel || !Number.isFinite(Number(currentLat)) || !Number.isFinite(Number(currentLng))) {
                 if (distanceLabel) distanceLabel.textContent = '— m';
                 return;
             }
 
             const gpsPosition = L.latLng(Number(currentLat), Number(currentLng));
-            const distanceMeters = mapInstance.distance(mapInstance.getCenter(), gpsPosition);
+            const distanceMeters = mapInstance.distance(center, gpsPosition);
             distanceLabel.textContent = `${Math.round(distanceMeters).toLocaleString('id-ID')} m`;
             distanceLabel.title = `Jarak crosshair ke lokasi saya: ${Math.round(distanceMeters)} m`;
         }
@@ -615,6 +648,27 @@
             }
         }
 
+        function buatKontenPopupTitik(nama, lng, lat, akurasi, index) {
+            const popup = document.createElement('div');
+            popup.className = 'map-point-popup';
+            popup.addEventListener('click', (event) => {
+                L.DomEvent.stopPropagation(event);
+                editTitikSatu(index, true);
+            });
+
+            const title = document.createElement('strong');
+            title.textContent = nama || `Titik ${index + 1}`;
+
+            const coordinates = document.createElement('div');
+            coordinates.textContent = `${lng}, ${lat}`;
+
+            const accuracy = document.createElement('div');
+            accuracy.textContent = `Akurasi: ${akurasi == null ? '-' : akurasi} m`;
+
+            popup.append(title, coordinates, accuracy);
+            return popup;
+        }
+
         function renderSavedPointsOnMap() {
             if (savedRecordLayer) savedRecordLayer.clearLayers();
             if (!savedPointsLayer) return;
@@ -629,7 +683,7 @@
                         offset: [0, -28],
                         className: 'map-point-label'
                     })
-                    .bindPopup(`<b>${t.nama}</b><br>${t.lng}, ${t.lat}<br>Akurasi: ${t.acc} m`);
+                    .bindPopup(buatKontenPopupTitik(t.nama, t.lng, t.lat, t.acc, index));
                 marker.addTo(savedPointsLayer);
             });
         }
@@ -646,6 +700,13 @@
                 return showToast('Belum ada titik untuk disimpan.');
             }
 
+            if (dataTersimpanAktif && !dataTersimpanDihapus) {
+                bukaDialogPilihanSimpanData((mode, labelBaru) => {
+                    simpanPerubahanDataTersimpan(mode, labelBaru, null);
+                });
+                return;
+            }
+
             showPrompt('Masukkan nama untuk data tersimpan:', '', function (nama) {
                 const namaData = nama.trim();
                 if (!namaData) return showToast('Nama wajib diisi.');
@@ -660,9 +721,10 @@
                 }));
 
                 buatIdSurat().then((idSurat) => {
-                    return dbSimpanSurat({
+                    const recordSurat = {
                         id_surat: idSurat,
                         tanggal_dibuat: waktuAmbil.toISOString(),
+                        nama_data: namaData,
                         nama_pemohon: namaData,
                         pekerjaan: '',
                         no_hp: '',
@@ -674,8 +736,10 @@
                         kabupaten: '',
                         ttd_id: '',
                         titik
-                    });
-                }).then(() => {
+                    };
+                    return dbSimpanSurat(recordSurat).then(() => recordSurat);
+                }).then((recordSurat) => {
+                    tandaiDataTersimpanAktif(recordSurat);
                     showToast(`✅ ${titik.length} titik berhasil disimpan dengan nama "${namaData}".`);
                 }).catch((err) => {
                     console.error('Gagal menyimpan data titik ke Data Tersimpan:', err);
@@ -834,8 +898,10 @@
     return nomorTerbesar + 1;
 }
 
-        function editTitikSatu(index) {
+        function editTitikSatu(index, dariPeta = false) {
     const t = daftarTitik[index];
+    if (!t) return showToast('Titik tidak ditemukan.');
+            const hapusTitik = () => hapusTitikSatu(index, dariPeta);
 
     showPrompt("Edit Nama Titik:", t.nama, function (namaBaru) {
         if (!namaBaru || namaBaru.trim() === "") return;
@@ -861,12 +927,13 @@
             autoSaveData();  // ✅ Simpan ke localStorage
             updateTampilanLog();  // ✅ Gunakan nama fungsi yang benar
             renderSuratWysiwyg();
-        });
-    });
+        }, hapusTitik);
+    }, hapusTitik);
 }
-        function hapusTitikSatu(index) {
+        function hapusTitikSatu(index, dariPeta = false) {
     const t = daftarTitik[index];
     showConfirm(`Apakah Anda yakin ingin menghapus "${t.nama}"?`, function () {
+        if (dariPeta) tandaiDataTersimpanDihapus();
         daftarTitik.splice(index, 1);
         autoSaveData();  // ✅ Simpan ke localStorage
         showToast("Titik dihapus")
@@ -892,8 +959,8 @@
                 <div class="log-item">
                     <span><b>${i + 1}. ${t.nama}</b>: ${t.lng}, ${t.lat} (${t.acc}m)</span>
                     <div style="display:flex; gap:10px; align-items:center;">
-                        <button onclick="editTitikSatu(${i})" style="border:none; background:none; cursor:pointer; font-size:16px; padding:0;" title="Edit Titik">📝</button>
-                        <button onclick="hapusTitikSatu(${i})" style="border:none; background:none; cursor:pointer; color:#ef4444; font-size:16px; font-weight:bold; padding:0;" title="Hapus Titik">✕</button>
+                        <button onclick="editTitikSatu(${i}, true)" style="border:none; background:none; cursor:pointer; font-size:16px; padding:0;" title="Edit Titik">📝</button>
+                        <button onclick="hapusTitikSatu(${i}, true)" style="border:none; background:none; cursor:pointer; color:#ef4444; font-size:16px; font-weight:bold; padding:0;" title="Hapus Titik">✕</button>
                     </div>
                 </div>`;
             });
@@ -912,6 +979,7 @@
     }
 
     showConfirm("Yakin ingin menghapus semua titik?", function() {
+        if (tetapDiPeta) tandaiDataTersimpanDihapus();
         daftarTitik = [];
         localStorage.removeItem('daftarTitik');
         updateTampilanLog();
@@ -1451,6 +1519,8 @@
         }
 
         function tampilkanPreviewTtd() {
+            ttdDihapus = false;
+            ttdAktifId = '';
             const container = document.getElementById('preview-ttd');
             const imgPreview = document.getElementById('img-preview-ttd');
             if (ttdData) {
@@ -1465,6 +1535,8 @@
         function hapusTandaTangan() {
             showConfirm('Apakah Anda yakin ingin menghapus tanda tangan?', function() {
                 ttdData = null;
+                ttdDihapus = true;
+                ttdAktifId = '';
                 document.getElementById('preview-ttd').style.display = 'none';
                 renderSuratWysiwyg();
                 showToast('Tanda tangan telah dihapus.');
@@ -2454,6 +2526,7 @@ function simpanKeDaftar() {
             const recordSurat = {
                 id_surat: idSurat,
                 tanggal_dibuat: new Date().toISOString(),
+                nama_data: nilai.nama_pemohon,
                 nama_pemohon: nilai.nama_pemohon,
                 pekerjaan: nilai.pekerjaan,
                 no_hp: nilai.no_hp,
@@ -2510,6 +2583,8 @@ function formAdaIsinya() {
 }
 
 function kosongkanSemua() {
+    bersihkanDataTersimpanAktif();
+
     // 1) Kosongkan field form
     setNilai('pemohon-nama', '');
     setNilai('pemohon-pekerjaan', '');
@@ -2528,6 +2603,8 @@ function kosongkanSemua() {
 
     // 3) Kosongkan TTD
     ttdData = null;
+    ttdDihapus = false;
+    ttdAktifId = '';
     const previewTtd = document.getElementById('preview-ttd');
     if (previewTtd) previewTtd.style.display = 'none';
 
@@ -2537,6 +2614,7 @@ function kosongkanSemua() {
     // 5) Kosongkan foto dokumentasi
     daftarFoto = [];
     if (typeof renderGaleriFoto === 'function') renderGaleriFoto();
+    renderSuratWysiwyg();
 
     // 6) Tutup peta kalau sedang terbuka
     const mapView = document.getElementById('map-view');
@@ -2586,13 +2664,18 @@ function hapusSatuSurat(idSurat) {
     return dbAmbilSurat(idSurat).then((surat) => {
         if (!surat) return;
 
+        const hapusSurat = () => dbHapusSurat(idSurat).then(() => {
+            if (dataTersimpanAktif && dataTersimpanAktif.id_surat === idSurat) {
+                tandaiDataTersimpanDihapus();
+            }
+        });
         if (surat.ttd_id) {
             return dbHapusTtd(surat.ttd_id).then(() => {
-                return dbHapusSurat(idSurat);
+                return hapusSurat();
             });
         }
 
-        return dbHapusSurat(idSurat);
+        return hapusSurat();
     });
 }
 
@@ -2609,6 +2692,7 @@ function hapusSemuaData() {
                 dbHapusSemuaSurat(),
                 dbHapusSemuaTtd()
             ]).then(() => {
+                if (dataTersimpanAktif) tandaiDataTersimpanDihapus();
                 showToast('✅ Semua data berhasil dihapus.')
                 muatDaftarData();
             }).catch((err) => {
@@ -2626,10 +2710,142 @@ function hapusSemuaData() {
  * Dipanggil dari tombol "⬇️ Export" di popup.
  * Ambil ID yang dicentang → ambil record → buat file sesuai format terpilih.
  */
-function exportDataTerpilih() {
+function bukaDialogEkspor() {
+    if (ambilIdTerpilih().length === 0) {
+        showToast('Pilih dulu data yang mau di-export.');
+        return;
+    }
+    aturModeDialogEkspor('export');
+    const modal = document.getElementById('modal-export-format');
+    if (modal) modal.style.display = 'flex';
+}
+
+function bukaDialogShareData(idSurat) {
+    dbAmbilSurat(idSurat).then((surat) => {
+        if (!surat) {
+            showToast('Data tidak ditemukan.');
+            return;
+        }
+        dataTersimpanUntukDibagikan = surat;
+        aturModeDialogEkspor('share');
+        const modal = document.getElementById('modal-export-format');
+        if (modal) modal.style.display = 'flex';
+    }).catch((err) => {
+        console.error('Gagal memuat data untuk dibagikan:', err);
+        showToast('Gagal memuat data: ' + err.message);
+    });
+}
+
+function aturModeDialogEkspor(mode) {
+    aksiDialogEkspor = mode;
+    if (mode !== 'share') dataTersimpanUntukDibagikan = null;
+    const judul = document.getElementById('modal-export-title');
+    const deskripsi = document.getElementById('modal-export-description');
+    const tombol = document.getElementById('btn-export-confirm');
+
+    if (mode === 'share') {
+        if (judul) judul.textContent = 'Pilih Format untuk Share';
+        if (deskripsi) deskripsi.textContent = 'File akan dibagikan melalui aplikasi yang tersedia di perangkat.';
+        if (tombol) tombol.textContent = 'Share';
+    } else {
+        if (judul) judul.textContent = 'Pilih Format Ekspor';
+        if (deskripsi) deskripsi.textContent = 'Jika beberapa item dipilih, setiap item dibuat sebagai file terpisah di dalam ZIP. SHP selalu dikemas dalam ZIP.';
+        if (tombol) tombol.textContent = 'Ekspor';
+    }
+}
+
+function tutupDialogEkspor() {
+    const modal = document.getElementById('modal-export-format');
+    if (modal) modal.style.display = 'none';
+    dataTersimpanUntukDibagikan = null;
+    aturModeDialogEkspor('export');
+}
+
+function konfirmasiEksporData() {
+    const pilihan = document.querySelector('input[name="export-format"]:checked');
+    if (!pilihan) {
+        showToast(aksiDialogEkspor === 'share'
+            ? 'Pilih format file yang akan dibagikan.'
+            : 'Pilih format file yang akan diekspor.');
+        return;
+    }
+    const mode = aksiDialogEkspor;
+    const suratUntukDibagikan = dataTersimpanUntukDibagikan;
+    tutupDialogEkspor();
+    if (mode === 'share') {
+        if (!suratUntukDibagikan) {
+            showToast('Data yang akan dibagikan tidak ditemukan.');
+            return;
+        }
+        shareDataTersimpan(suratUntukDibagikan, pilihan.value);
+        return;
+    }
+    exportDataTerpilih(pilihan.value);
+}
+
+function buatFileEksporUntukShare(surat, format) {
+    let konten;
+    let mimeType;
+    let namaFile;
+
+    if (format === 'shp') {
+        const namaDasar = buatNamaDasarPerData([surat])[0];
+        const files = buatFileShapefile([surat], namaDasar);
+        if (files.length === 0) {
+            throw new Error('Data tidak memiliki titik koordinat untuk dibagikan sebagai SHP.');
+        }
+        konten = new Blob([buatZipTanpaKompresi(files)], { type: 'application/zip' });
+        mimeType = 'application/zip';
+        namaFile = buatNamaFileEkspor([surat], 'zip');
+    } else {
+        konten = buatKontenEksporSatu(surat, format);
+        if (konten === null) {
+            throw new Error('Data tidak memiliki titik koordinat untuk dibagikan dalam format ini.');
+        }
+        mimeType = format === 'txt' ? 'text/plain' :
+            format === 'xls' ? 'application/vnd.ms-excel' :
+                'application/vnd.google-earth.kml+xml';
+        namaFile = buatNamaFileEkspor([surat], format);
+    }
+
+    return new File([konten], namaFile, { type: mimeType });
+}
+
+function shareDataTersimpan(surat, format) {
+    if (!navigator.share || !navigator.canShare) {
+        showToast('Browser ini tidak mendukung berbagi file. Gunakan Export untuk mengunduh data.');
+        return;
+    }
+
+    try {
+        const file = buatFileEksporUntukShare(surat, format);
+        const shareData = {
+            title: labelDataTersimpan(surat),
+            text: `Data tersimpan: ${labelDataTersimpan(surat)}`,
+            files: [file]
+        };
+        if (!navigator.canShare(shareData)) {
+            showToast('Perangkat ini tidak mendukung berbagi file dengan format tersebut.');
+            return;
+        }
+        navigator.share(shareData).catch((err) => {
+            if (err.name !== 'AbortError') {
+                console.error('Gagal membagikan data tersimpan:', err);
+                showToast('Gagal membagikan data: ' + err.message);
+            }
+        });
+    } catch (err) {
+        console.error('Gagal menyiapkan file untuk dibagikan:', err);
+        showToast('Gagal menyiapkan file: ' + err.message);
+    }
+}
+
+function exportDataTerpilih(format) {
+    if (!format) {
+        bukaDialogEkspor();
+        return;
+    }
     const idTerpilih = ambilIdTerpilih();
-    const formatInput = document.getElementById('export-format');
-    const format = formatInput ? formatInput.value : 'xls';
 
     if (idTerpilih.length === 0) {
         showToast('Pilih dulu data yang mau di-export.');
@@ -2650,31 +2866,63 @@ function exportDataTerpilih() {
 
         // Urutkan berdasarkan ID_Surat supaya rapi
         valid.sort((a, b) => (a.id_surat || '').localeCompare(b.id_surat || ''));
+        const namaDasarPerData = buatNamaDasarPerData(valid);
+        const banyakData = valid.length > 1;
 
-        if (format === 'txt') {
-            unduhFile(buatKontenTxt(valid), buatNamaFileEkspor('txt'), 'text/plain');
-        } else if (format === 'xls') {
-            unduhFile(buatKontenXls(valid), buatNamaFileEkspor('xls'), 'application/vnd.ms-excel');
-        } else if (format === 'kml') {
-            const konten = buatKontenKml(valid);
-            if (!konten.featureCount) {
+        if (format === 'shp') {
+            const files = [];
+            valid.forEach((surat, index) => {
+                files.push.apply(files, buatFileShapefile([surat], namaDasarPerData[index]));
+            });
+            if (files.length === 0) {
                 showToast('Data terpilih tidak memiliki titik koordinat untuk diekspor.');
                 return;
             }
-            unduhFile(konten.text, buatNamaFileEkspor('kml'), 'application/vnd.google-earth.kml+xml');
-        } else if (format === 'shp') {
-            return buatShapefileZip(valid).then((blob) => {
-                unduhFile(blob, buatNamaFileEkspor('zip'), 'application/zip');
-                showToast(`✅ ${valid.length} data berhasil di-export.`);
+            const blob = new Blob([buatZipTanpaKompresi(files)], { type: 'application/zip' });
+            unduhFile(blob, buatNamaFileEkspor(valid, 'zip'), 'application/zip');
+        } else if (banyakData) {
+            const files = [];
+            valid.forEach((surat, index) => {
+                const content = buatKontenEksporSatu(surat, format);
+                if (content !== null) {
+                    files.push({
+                        name: `${namaDasarPerData[index]}.${format}`,
+                        data: new TextEncoder().encode(content)
+                    });
+                }
             });
+            if (files.length === 0) {
+                showToast('Tidak ada data berkoordinat untuk diekspor ke KML.');
+                return;
+            }
+            const blob = new Blob([buatZipTanpaKompresi(files)], { type: 'application/zip' });
+            unduhFile(blob, buatNamaFileEkspor(valid, 'zip'), 'application/zip');
         } else {
-            throw new Error('Format ekspor tidak dikenal.');
+            const content = buatKontenEksporSatu(valid[0], format);
+            if (content === null) {
+                showToast('Data terpilih tidak memiliki titik koordinat untuk diekspor.');
+                return;
+            }
+            const mimeType = format === 'txt' ? 'text/plain' :
+                format === 'xls' ? 'application/vnd.ms-excel' :
+                    'application/vnd.google-earth.kml+xml';
+            unduhFile(content, buatNamaFileEkspor(valid, format), mimeType);
         }
-        showToast(`✅ ${valid.length} data berhasil di-export.`);
+        showToast(`✅ ${valid.length} data berhasil diekspor${banyakData || format === 'shp' ? ' ke ZIP.' : '.'}`);
     }).catch((err) => {
         console.error('Gagal export:', err);
         showToast('Gagal export data: ' + err.message);
     });
+}
+
+function buatKontenEksporSatu(surat, format) {
+    if (format === 'txt') return buatKontenTxt([surat]);
+    if (format === 'xls') return buatKontenXls([surat]);
+    if (format === 'kml') {
+        const kml = buatKontenKml([surat]);
+        return kml.featureCount ? kml.text : null;
+    }
+    throw new Error('Format ekspor tidak dikenal.');
 }
 
 function buatKontenTxt(daftarSurat) {
@@ -2691,6 +2939,7 @@ function buatKontenTxt(daftarSurat) {
             '',
             `[DATA SURAT ${index + 1}]`,
             `ID Surat      : ${nilaiAtauStrip(surat.id_surat)}`,
+            `Nama Data     : ${nilaiAtauStrip(labelDataTersimpan(surat))}`,
             `Tanggal Dibuat: ${nilaiAtauStrip(surat.tanggal_dibuat)}`,
             '',
             '[DATA PEMOHON]',
@@ -2738,7 +2987,7 @@ function buatKontenTxt(daftarSurat) {
 function buatKontenXls(daftarSurat) {
     // Header kolom
     const kolom = [
-        'ID_Surat', 'Tanggal_Dibuat', 'Nama_Pemohon', 'Pekerjaan',
+        'ID_Surat', 'Nama_Data', 'Tanggal_Dibuat', 'Nama_Pemohon', 'Pekerjaan',
         'No_HP', 'Alamat_KTP', 'Keperluan', 'Jalan_Dusun_Lahan',
         'Desa_Kelurahan', 'Kecamatan', 'Kabupaten_Provinsi', 'TTD_ID',
         'No_Titik', 'Longitude', 'Latitude', 'Akurasi_m', 'Waktu_Ambil'
@@ -2752,6 +3001,7 @@ function buatKontenXls(daftarSurat) {
         titikArr.forEach((t) => {
             const kolomNilai = [
                 s.id_surat || '',
+                labelDataTersimpan(s),
                 s.tanggal_dibuat || '',
                 s.nama_pemohon || '',
                 s.pekerjaan || '',
@@ -2821,20 +3071,55 @@ function buatKontenXls(daftarSurat) {
 </html>`;
 }
 
-/**
- * Bikin nama file: backup_surat_permohonan_YYYY-MM-DD.xls
- */
-function buatNamaFileXls() {
+function labelDataTersimpan(surat) {
+    return String(surat.nama_data || surat.nama_pemohon || 'Data_Tersimpan').trim() || 'Data_Tersimpan';
+}
+
+function sanitasiNamaBerkas(nama) {
+    let hasil = String(nama || '')
+        .replace(/[<>:"/\\|?*\x00-\x1f]/g, '_')
+        .replace(/\s+/g, '_')
+        .replace(/_+/g, '_')
+        .replace(/^[. ]+|[. ]+$/g, '')
+        .slice(0, 100);
+    if (!hasil) hasil = 'Data_Tersimpan';
+    if (/^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\.|$)/i.test(hasil)) {
+        hasil = `Data_${hasil}`;
+    }
+    return hasil;
+}
+
+function buatNamaDasarPerData(daftarSurat) {
+    const dipakai = new Set();
+    const labels = buatLabelTampilanUnik(daftarSurat);
+    return labels.map((label) => {
+        const namaAsli = sanitasiNamaBerkas(label);
+        let dasar = namaAsli;
+        let nomor = 1;
+        while (dipakai.has(dasar.toLowerCase())) {
+            const akhiran = ` (${nomor++})`;
+            dasar = `${namaAsli.slice(0, 100 - akhiran.length)}${akhiran}`;
+        }
+        dipakai.add(dasar.toLowerCase());
+        return dasar;
+    });
+}
+
+function buatNamaDasarEkspor(daftarSurat) {
+    const labels = Array.from(new Set(daftarSurat.map(labelDataTersimpan)));
+    return sanitasiNamaBerkas(labels.join('_dan_'));
+}
+
+function tanggalNamaEkspor() {
     const now = new Date();
     const y = now.getFullYear();
     const m = String(now.getMonth() + 1).padStart(2, '0');
     const d = String(now.getDate()).padStart(2, '0');
-    return `backup_surat_permohonan_${y}-${m}-${d}.xls`;
+    return `${y}-${m}-${d}`;
 }
 
-function buatNamaFileEkspor(ekstensi) {
-    const namaXls = buatNamaFileXls();
-    return namaXls.replace(/\.xls$/i, `.${ekstensi}`);
+function buatNamaFileEkspor(daftarSurat, ekstensi) {
+    return `${buatNamaDasarEkspor(daftarSurat)}_${tanggalNamaEkspor()}.${ekstensi}`;
 }
 
 function escapeXml(nilai) {
@@ -2854,6 +3139,7 @@ function koordinatValid(longitude, latitude) {
 function buatDataTitikEkspor(surat, titik, index) {
     return {
         ID_Surat: surat.id_surat || '',
+        Nama_Data: labelDataTersimpan(surat),
         Tanggal_Dibuat: surat.tanggal_dibuat || '',
         Nama_Pemohon: surat.nama_pemohon || '',
         Pekerjaan: surat.pekerjaan || '',
@@ -2892,7 +3178,7 @@ function buatKontenKml(daftarSurat) {
         const values = Object.keys(item.data).map((key) =>
             `<Data name="${escapeXml(key)}"><value>${escapeXml(item.data[key])}</value></Data>`
         ).join('');
-        const name = `${item.data.Nama_Pemohon || 'Data tersimpan'} - Titik ${item.data.No_Titik}`;
+        const name = `${item.data.Nama_Data || 'Data tersimpan'} - Titik ${item.data.No_Titik}`;
         return `<Placemark><name>${escapeXml(name)}</name><ExtendedData>${values}</ExtendedData>` +
             `<Point><coordinates>${item.longitude},${item.latitude},0</coordinates></Point></Placemark>`;
     }).join('');
@@ -2901,12 +3187,13 @@ function buatKontenKml(daftarSurat) {
         featureCount: fitur.length,
         text: '<?xml version="1.0" encoding="UTF-8"?>' +
             '<kml xmlns="http://www.opengis.net/kml/2.2"><Document>' +
-            `<name>Data Surat Permohonan</name>${placemarks}</Document></kml>`
+            `<name>${escapeXml(buatNamaDasarEkspor(daftarSurat))}</name>${placemarks}</Document></kml>`
     };
 }
 
 const SHAPEFILE_FIELDS = [
     { key: 'ID_Surat', name: 'ID_SURAT', type: 'C', width: 64 },
+    { key: 'Nama_Data', name: 'NAMA_DATA', type: 'C', width: 120 },
     { key: 'Tanggal_Dibuat', name: 'TGL_BUAT', type: 'C', width: 30 },
     { key: 'Nama_Pemohon', name: 'NAMA_PMHN', type: 'C', width: 120 },
     { key: 'Pekerjaan', name: 'PEKERJAAN', type: 'C', width: 80 },
@@ -3129,25 +3416,22 @@ function buatZipTanpaKompresi(files) {
     return gabungByte(lokal.concat([pusatBytes, akhir]));
 }
 
-function buatShapefileZip(daftarSurat) {
+function buatFileShapefile(daftarSurat, namaDasar) {
     const fitur = ambilFiturEkspor(daftarSurat);
-    if (fitur.length === 0) {
-        return Promise.reject(new Error('Data terpilih tidak memiliki titik koordinat untuk diekspor.'));
-    }
+    if (fitur.length === 0) return [];
 
     const shapes = buatFileShp(fitur);
     const projection = new TextEncoder().encode(
         'GEOGCS["GCS_WGS_1984",DATUM["D_WGS_1984",SPHEROID["WGS_1984",6378137,298.257223563]],' +
         'PRIMEM["Greenwich",0],UNIT["Degree",0.0174532925199433]]'
     );
-    const files = [
-        { name: 'data.shp', data: shapes.shp },
-        { name: 'data.shx', data: shapes.shx },
-        { name: 'data.dbf', data: buatFileDbf(fitur) },
-        { name: 'data.prj', data: projection },
-        { name: 'data.cpg', data: new TextEncoder().encode('UTF-8') }
+    return [
+        { name: `${namaDasar}.shp`, data: shapes.shp },
+        { name: `${namaDasar}.shx`, data: shapes.shx },
+        { name: `${namaDasar}.dbf`, data: buatFileDbf(fitur) },
+        { name: `${namaDasar}.prj`, data: projection },
+        { name: `${namaDasar}.cpg`, data: new TextEncoder().encode('UTF-8') }
     ];
-    return Promise.resolve(new Blob([buatZipTanpaKompresi(files)], { type: 'application/zip' }));
 }
 
 /**
@@ -3210,8 +3494,7 @@ function bacaFileDataTersimpan(event) {
                 const fitur = parseKmlFitur(e.target.result);
                 hasil = await groupFiturKeSurat(fitur, file.name);
             } else if (ekstensi === 'zip') {
-                const fitur = await parseZipShapefile(e.target.result);
-                hasil = await groupFiturKeSurat(fitur, file.name);
+                hasil = await parseZipEkspor(e.target.result, file.name);
             } else if (ekstensi === 'xlsx') {
                 throw new Error('Format XLSX belum didukung. Simpan file sebagai XLS lalu coba lagi.');
             } else {
@@ -3431,10 +3714,7 @@ function parseShpTitik(bytes) {
     return fitur;
 }
 
-async function parseZipShapefile(buffer) {
-    const files = await bacaArsipZip(buffer);
-    const shpPath = Array.from(files.keys()).find((name) => name.endsWith('.shp'));
-    if (!shpPath) throw new Error('ZIP tidak berisi file SHP.');
+function parseShapefileDariArsip(files, shpPath) {
     const base = shpPath.slice(0, -4);
     const shp = files.get(shpPath);
     const dbf = files.get(`${base}.dbf`);
@@ -3459,6 +3739,45 @@ async function parseZipShapefile(buffer) {
     }, []);
 }
 
+async function parseZipEkspor(buffer, namaFile) {
+    const files = await bacaArsipZip(buffer);
+    const entries = Array.from(files.keys());
+    const shpPaths = entries.filter((name) => name.endsWith('.shp'));
+    const kmlPaths = entries.filter((name) => name.endsWith('.kml'));
+    const xlsPaths = entries.filter((name) => name.endsWith('.xls'));
+    const formats = [shpPaths, kmlPaths, xlsPaths].filter((paths) => paths.length > 0);
+    if (formats.length === 0) {
+        throw new Error('ZIP tidak berisi XLS, KML, atau shapefile yang didukung.');
+    }
+    if (formats.length > 1) {
+        throw new Error('ZIP harus berisi satu jenis data: shapefile, KML, atau XLS.');
+    }
+
+    if (shpPaths.length > 0) {
+        const fitur = [];
+        shpPaths.forEach((path) => {
+            fitur.push.apply(fitur, parseShapefileDariArsip(files, path));
+        });
+        return groupFiturKeSurat(fitur, namaFile);
+    }
+
+    if (kmlPaths.length > 0) {
+        const decoder = new TextDecoder();
+        const fitur = [];
+        kmlPaths.forEach((path) => {
+            fitur.push.apply(fitur, parseKmlFitur(decoder.decode(files.get(path))));
+        });
+        return groupFiturKeSurat(fitur, namaFile);
+    }
+
+    const decoder = new TextDecoder();
+    const baris = [];
+    xlsPaths.forEach((path) => {
+        baris.push.apply(baris, parseXlsKeBaris(decoder.decode(files.get(path))));
+    });
+    return groupBarisKeSurat(baris);
+}
+
 function normalisasiNamaKolom(nama) {
     return String(nama || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 }
@@ -3477,6 +3796,7 @@ function groupFiturKeSurat(fitur, namaFile) {
     if (!fitur.length) return Promise.resolve({ surat: [], dilewati: 0 });
     const fields = {
         id: ['ID_Surat', 'ID_SURAT'],
+        namaData: ['Nama_Data', 'NAMA_DATA'],
         tanggal: ['Tanggal_Dibuat', 'TGL_BUAT'],
         nama: ['Nama_Pemohon', 'NAMA_PMHN', 'NAME'],
         pekerjaan: ['Pekerjaan'],
@@ -3500,6 +3820,7 @@ function groupFiturKeSurat(fitur, namaFile) {
         if (!groups.has(key)) {
             groups.set(key, {
                 id_surat: id,
+                nama_data: String(ambilPropertiFitur(properties, fields.namaData) || ''),
                 tanggal_dibuat: String(ambilPropertiFitur(properties, fields.tanggal) || ''),
                 nama_pemohon: String(ambilPropertiFitur(properties, fields.nama) || fallbackName),
                 pekerjaan: String(ambilPropertiFitur(properties, fields.pekerjaan) || ''),
@@ -3628,6 +3949,7 @@ function groupBarisKeSurat(baris) {
         if (!peta.has(idSurat)) {
             peta.set(idSurat, {
                 id_surat: idSurat,
+                nama_data: b.Nama_Data || b.Nama_Pemohon || '',
                 tanggal_dibuat: b.Tanggal_Dibuat || '',
                 nama_pemohon: nama,
                 pekerjaan: b.Pekerjaan || '',
@@ -3722,6 +4044,12 @@ function bukaPopupData(untukPeta = false) {
     _bukaDataKePeta = untukPeta;
     const modal = document.getElementById('modal-data-tersimpan');
     if (modal) modal.style.display = 'flex';
+    const petunjuk = document.getElementById('petunjuk-daftar-data');
+    if (petunjuk) {
+        petunjuk.textContent = untukPeta
+            ? 'Klik nama untuk membuka di peta'
+            : 'Klik nama untuk membuka di surat';
+    }
     muatDaftarData();
 }
 function pasangKlikLuarPopupData() {
@@ -3744,6 +4072,7 @@ function tutupPopupData() {
 }
 
 function muatSuratKeFormState(surat, renderMapPoints = true) {
+    tandaiDataTersimpanAktif(surat);
     isiFormDariSurat(surat);
     daftarTitik = (surat.titik || []).map((t, index) => ({
         nama: `Titik ${t.no_titik || index + 1}`,
@@ -3792,6 +4121,7 @@ function bukaTitikTersimpanDiPeta(idSurat) {
             const posisi = [Number(t.latitude), Number(t.longitude)];
             posisiTitik.push(posisi);
             const nomor = t.no_titik || index + 1;
+            const indexData = surat.titik.indexOf(t);
             L.marker(posisi, { rotateWithView: true })
                 .bindTooltip(`Titik ${nomor}`, {
                     permanent: true,
@@ -3799,10 +4129,13 @@ function bukaTitikTersimpanDiPeta(idSurat) {
                     offset: [0, -28],
                     className: 'map-point-label'
                 })
-                .bindPopup(
-                    `<b>${escapeHtml(surat.nama_pemohon || 'Data tersimpan')} — Titik ${nomor}</b><br>` +
-                    `${posisi[1]}, ${posisi[0]}<br>Akurasi: ${Number(t.akurasi) || 0} m`
-                )
+                .bindPopup(buatKontenPopupTitik(
+                    `${surat.nama_pemohon || 'Data tersimpan'} — Titik ${nomor}`,
+                    posisi[1],
+                    posisi[0],
+                    Number(t.akurasi) || 0,
+                    indexData >= 0 ? indexData : index
+                ))
                 .addTo(savedRecordLayer);
         });
 
@@ -3856,8 +4189,12 @@ function renderDaftarData(daftar) {
     if (kosong) kosong.style.display = 'none';
     if (kontrol) kontrol.style.display = 'flex';
 
+    const sumberLabel = _daftarSuratCache.length ? _daftarSuratCache : daftar;
+    const labelTampilan = buatLabelTampilanUnik(sumberLabel);
+    const labelById = new Map(sumberLabel.map((surat, index) => [surat.id_surat, labelTampilan[index]]));
+
     wadah.innerHTML = daftar.map((s) => {
-        const nama = escapeHtml(s.nama_pemohon || '(tanpa nama)');
+        const nama = escapeHtml(labelById.get(s.id_surat) || labelDataTersimpan(s));
         const tgl = formatTanggalSingkat(s.tanggal_dibuat);
         const desa = escapeHtml(s.desa || '-');
         const jmlTitik = (s.titik && s.titik.length) ? s.titik.length : 0;
@@ -3868,7 +4205,19 @@ function renderDaftarData(daftar) {
                        onchange="perbaruiStatusPilihSemua()"
                        onclick="event.stopPropagation();">
                 <div class="item-isi">
-                    <div class="item-nama">${nama}</div>
+                    <div class="item-nama-row">
+                        <div class="item-nama">${nama}</div>
+                        <button type="button" class="btn-rename-data" title="Rename data tersimpan" aria-label="Rename data tersimpan">Rename</button>
+                        <button type="button" class="btn-share-data" title="Share data tersimpan" aria-label="Share data tersimpan">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <circle cx="18" cy="5" r="3"></circle>
+                                <circle cx="6" cy="12" r="3"></circle>
+                                <circle cx="18" cy="19" r="3"></circle>
+                                <path d="m8.7 10.7 6.6-4.4"></path>
+                                <path d="m8.7 13.3 6.6 4.4"></path>
+                            </svg>
+                        </button>
+                    </div>
                     <div class="item-meta">
                         ${tgl}<span class="pemisah">·</span>${desa}
                     </div>
@@ -3890,6 +4239,68 @@ function renderDaftarData(daftar) {
                 bukaSuratKeForm(id);
             }
         });
+        const renameButton = el.querySelector('.btn-rename-data');
+        renameButton.addEventListener('click', (ev) => {
+            ev.stopPropagation();
+            renameDataTersimpan(el.getAttribute('data-id'));
+        });
+        const shareButton = el.querySelector('.btn-share-data');
+        shareButton.addEventListener('click', (ev) => {
+            ev.stopPropagation();
+            bukaDialogShareData(el.getAttribute('data-id'));
+        });
+    });
+}
+
+function buatLabelTampilanUnik(daftar) {
+    const labels = daftar.map(labelDataTersimpan);
+    const labelAsli = new Set(labels.map((label) => label.toLowerCase()));
+    const labelTerpakai = new Set();
+    const nomorPerLabel = new Map();
+
+    return labels.map((label) => {
+        const key = label.toLowerCase();
+        const nomor = (nomorPerLabel.get(key) || 0) + 1;
+        nomorPerLabel.set(key, nomor);
+        if (nomor === 1) {
+            labelTerpakai.add(key);
+            return label;
+        }
+
+        let pembeda = nomor - 1;
+        let hasil;
+        do {
+            hasil = `${label} (${pembeda++})`;
+        } while (labelAsli.has(hasil.toLowerCase()) || labelTerpakai.has(hasil.toLowerCase()));
+        labelTerpakai.add(hasil.toLowerCase());
+        return hasil;
+    });
+}
+
+function renameDataTersimpan(idSurat) {
+    dbAmbilSurat(idSurat).then((surat) => {
+        if (!surat) {
+            showToast('Data tidak ditemukan.');
+            return;
+        }
+        showPrompt('Ubah nama item data tersimpan:', labelDataTersimpan(surat), function (namaBaru) {
+            const nama = String(namaBaru || '').trim();
+            if (!nama) {
+                showToast('Nama item tidak boleh kosong.');
+                return;
+            }
+            surat.nama_data = nama;
+            dbSimpanSurat(surat).then(() => {
+                showToast('Nama item berhasil diperbarui.');
+                muatDaftarData();
+            }).catch((err) => {
+                console.error('Gagal mengubah nama data tersimpan:', err);
+                showToast('Gagal mengubah nama item: ' + err.message);
+            });
+        });
+    }).catch((err) => {
+        console.error('Gagal memuat data untuk rename:', err);
+        showToast('Gagal memuat data: ' + err.message);
     });
 }
 
@@ -3904,8 +4315,9 @@ function filterDaftarData() {
 
     const hasil = _daftarSuratCache.filter((s) => {
         const nama = (s.nama_pemohon || '').toLowerCase();
+        const label = (s.nama_data || '').toLowerCase();
         const desa = (s.desa || '').toLowerCase();
-        return nama.includes(kata) || desa.includes(kata);
+        return label.includes(kata) || nama.includes(kata) || desa.includes(kata);
     });
 
     renderDaftarData(hasil);
@@ -4061,6 +4473,161 @@ function simpanTtdKeDb() {
     return dbSimpanTtd(recordTtd).then(() => ttdId);
 }
 
+function tandaiDataTersimpanAktif(surat) {
+    dataTersimpanAktif = surat && surat.id_surat
+        ? { id_surat: surat.id_surat, label: labelDataTersimpan(surat) }
+        : null;
+    dataTersimpanDihapus = false;
+    ttdAktifId = surat && surat.ttd_id ? surat.ttd_id : '';
+    ttdDihapus = false;
+}
+
+function bersihkanDataTersimpanAktif() {
+    dataTersimpanAktif = null;
+    dataTersimpanDihapus = false;
+    ttdAktifId = '';
+    ttdDihapus = false;
+}
+
+function tandaiDataTersimpanDihapus() {
+    if (dataTersimpanAktif) dataTersimpanDihapus = true;
+}
+
+function bukaDialogPilihanSimpanData(onSimpan) {
+    if (!dataTersimpanAktif) {
+        showToast('Data tersimpan yang sedang dibuka tidak ditemukan.');
+        return;
+    }
+
+    callbackSimpanData = onSimpan;
+    const pilihanUpdate = document.querySelector('input[name="saved-data-save-mode"][value="update"]');
+    const pilihanBaru = document.querySelector('input[name="saved-data-save-mode"][value="save-as"]');
+    const labelUpdate = document.getElementById('label-simpan-update');
+    const namaBaru = document.getElementById('custom-label-simpan');
+    if (pilihanUpdate) pilihanUpdate.checked = true;
+    if (pilihanBaru) pilihanBaru.checked = false;
+    if (labelUpdate) labelUpdate.textContent = `“${dataTersimpanAktif.label}”`;
+    if (namaBaru) namaBaru.value = '';
+    perbaruiPilihanSimpanData();
+
+    const modal = document.getElementById('modal-simpan-data');
+    if (modal) modal.style.display = 'flex';
+}
+
+function perbaruiPilihanSimpanData() {
+    const pilihan = document.querySelector('input[name="saved-data-save-mode"]:checked');
+    const customLabelWrap = document.getElementById('custom-label-simpan-wrap');
+    if (customLabelWrap) customLabelWrap.hidden = !pilihan || pilihan.value !== 'save-as';
+}
+
+function tutupDialogSimpanData() {
+    const modal = document.getElementById('modal-simpan-data');
+    if (modal) modal.style.display = 'none';
+    callbackSimpanData = null;
+}
+
+function konfirmasiSimpanData() {
+    const pilihan = document.querySelector('input[name="saved-data-save-mode"]:checked');
+    if (!pilihan) {
+        showToast('Pilih cara menyimpan data.');
+        return;
+    }
+
+    const namaBaru = document.getElementById('custom-label-simpan');
+    const labelBaru = namaBaru ? namaBaru.value.trim() : '';
+    if (pilihan.value === 'save-as' && !labelBaru) {
+        showToast('Nama label baru wajib diisi.');
+        return;
+    }
+
+    const callback = callbackSimpanData;
+    tutupDialogSimpanData();
+    if (typeof callback !== 'function') {
+        showToast('Pilihan simpan sudah tidak berlaku. Coba simpan kembali.');
+        return;
+    }
+    callback(pilihan.value, labelBaru);
+}
+
+function siapkanTtdUntukSimpan(mode, suratLama) {
+    const idTtdLama = suratLama.ttd_id || '';
+    if (ttdDihapus) return Promise.resolve('');
+
+    if (ttdData) {
+        if (mode === 'update' && idTtdLama && ttdAktifId === idTtdLama) {
+            return Promise.resolve(idTtdLama);
+        }
+        return simpanTtdKeDb().then((id) => id || '');
+    }
+
+    if (mode === 'update' || !idTtdLama) {
+        return Promise.resolve(idTtdLama);
+    }
+
+    return dbAmbilTtd(idTtdLama).then((ttd) => {
+        if (!ttd) return '';
+        const salinan = Object.assign({}, ttd, {
+            ttd_id: buatIdTtd(),
+            tanggal_dibuat: new Date().toISOString()
+        });
+        return dbSimpanTtd(salinan).then(() => salinan.ttd_id);
+    });
+}
+
+function simpanPerubahanDataTersimpan(mode, labelBaru, nilaiForm) {
+    if (!dataTersimpanAktif) {
+        showToast('Data tersimpan yang sedang dibuka tidak ditemukan.');
+        return;
+    }
+    const idAktif = dataTersimpanAktif.id_surat;
+
+    dbAmbilSurat(idAktif).then((suratLama) => {
+        if (!suratLama) throw new Error('Data tersimpan tidak lagi tersedia.');
+        const idPromise = mode === 'update' ? Promise.resolve(suratLama.id_surat) : buatIdSurat();
+
+        return idPromise.then((idSurat) => siapkanTtdUntukSimpan(mode, suratLama).then((ttdId) => {
+            const sekarang = new Date().toISOString();
+            const recordSurat = Object.assign({}, suratLama, {
+                id_surat: idSurat,
+                tanggal_dibuat: mode === 'update' ? suratLama.tanggal_dibuat : sekarang,
+                nama_data: mode === 'update' ? labelDataTersimpan(suratLama) : labelBaru,
+                ttd_id: ttdId,
+                titik: ubahTitikKeSkema()
+            });
+
+            if (nilaiForm) {
+                Object.assign(recordSurat, {
+                    nama_pemohon: nilaiForm.nama_pemohon,
+                    pekerjaan: nilaiForm.pekerjaan,
+                    no_hp: nilaiForm.no_hp,
+                    alamat_ktp: nilaiForm.alamat_ktp,
+                    keperluan: nilaiForm.keperluan,
+                    jalan_dusun: nilaiForm.jalan_dusun,
+                    desa: nilaiForm.desa,
+                    kecamatan: nilaiForm.kecamatan,
+                    kabupaten: nilaiForm.kabupaten
+                });
+            }
+
+            return dbSimpanSurat(recordSurat).then(() => {
+                if (mode === 'update' && suratLama.ttd_id && suratLama.ttd_id !== ttdId) {
+                    return dbHapusTtd(suratLama.ttd_id).catch((err) => {
+                        throw new Error('Perubahan tersimpan, tetapi tanda tangan lama gagal dibersihkan: ' + err.message);
+                    });
+                }
+            }).then(() => recordSurat);
+        }));
+    }).then((recordSurat) => {
+        tandaiDataTersimpanAktif(recordSurat);
+        showToast(mode === 'update'
+            ? `✅ Data "${labelDataTersimpan(recordSurat)}" berhasil diperbarui.`
+            : `✅ Data baru "${labelDataTersimpan(recordSurat)}" berhasil disimpan.`);
+    }).catch((err) => {
+        console.error('Gagal menyimpan perubahan data tersimpan:', err);
+        showToast('Gagal menyimpan data: ' + err.message);
+    });
+}
+
 /**
  * Fungsi utama: simpan data form + titik + TTD ke IndexedDB.
  * Dipanggil dari tombol "💾 Simpan ke Daftar".
@@ -4073,13 +4640,19 @@ function simpanKeDaftar() {
         return;
     }
 
-    // 1) Simpan TTD dulu (kalau ada), dapatkan ttd_id
+    if (dataTersimpanAktif && !dataTersimpanDihapus) {
+        bukaDialogPilihanSimpanData((mode, labelBaru) => {
+            simpanPerubahanDataTersimpan(mode, labelBaru, nilai);
+        });
+        return;
+    }
+
     simpanTtdKeDb().then((ttdId) => {
-        // 2) Buat ID surat
         return buatIdSurat().then((idSurat) => {
             const recordSurat = {
                 id_surat: idSurat,
                 tanggal_dibuat: new Date().toISOString(),
+                nama_data: nilai.nama_pemohon,
                 nama_pemohon: nilai.nama_pemohon,
                 pekerjaan: nilai.pekerjaan,
                 no_hp: nilai.no_hp,
@@ -4092,11 +4665,10 @@ function simpanKeDaftar() {
                 ttd_id: ttdId || '',
                 titik: ubahTitikKeSkema()
             };
-
-            // 3) Simpan surat
-            return dbSimpanSurat(recordSurat);
+            return dbSimpanSurat(recordSurat).then(() => recordSurat);
         });
-    }).then(() => {
+    }).then((recordSurat) => {
+        tandaiDataTersimpanAktif(recordSurat);
         showToast('✅ Data berhasil disimpan ke daftar.');
     }).catch((err) => {
         console.error('Gagal menyimpan ke daftar:', err);
@@ -4191,6 +4763,8 @@ function muatTtdKePreview(ttdId) {
 
         if (record && record.gambar) {
             ttdData = record.gambar;
+            ttdAktifId = ttdId;
+            ttdDihapus = false;
             if (imgPreview) imgPreview.src = record.gambar;
             if (preview) preview.style.display = 'block';
         } else {

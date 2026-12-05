@@ -27,6 +27,9 @@
    - Klik tombol **Ambil Titik**
    - Masukkan nama/label titik (contoh: "Pintu Masuk", "Batas Timur")
    - Titik akan tersimpan di daftar log
+   - Klik popup informasi titik untuk mengubah nama atau koordinatnya
+   - Pada dialog edit, ikon bin menghapus titik yang sedang dipilih saja
+   - Koordinat longitude dan latitude pada banner peta mengikuti posisi crosshair
 
 4. **Isi Data Pemohon**
    - Klik header **📄 Data Pemohon & Lokasi** untuk membuka form
@@ -50,9 +53,17 @@
 
 ### Ekspor & Impor Data Tersimpan
 
-- Pilih satu atau beberapa surat pada menu **Data Tersimpan**, lalu pilih format **TXT**, **XLS**, **KML**, atau **SHP (ZIP)** sebelum mengekspor.
+- Data tersimpan juga dapat dibuka dari menu editor surat, tepat di bawah **Cetak**.
+- Nama item dapat diubah lewat tombol **Rename** di samping nama; nama ini hanya label dan tidak mengubah nama pemohon.
+- Label yang sama dibedakan otomatis dengan akhiran **(1)**, **(2)**, dan seterusnya.
+- Tombol share pada setiap item membuka pilihan format lalu membagikan file melalui aplikasi yang tersedia di perangkat.
+- Saat data dibuka dari peta atau editor, petunjuk di bawah **Pilih Semua** menjelaskan tindakan klik pada nama item.
+- Menyimpan perubahan pada data yang dibuka menawarkan pilihan untuk memperbarui data tersebut atau menyimpannya sebagai item baru. Penghapusan titik dari peta tetap memakai alur simpan yang sudah ada.
+- **Clear Form** mengosongkan formulir editor; kolom wajib ditandai dengan **\*** pada petunjuk pengisian.
+- Pilih satu atau beberapa surat pada menu **Data Tersimpan**, lalu pilih format **TXT**, **XLS**, **KML**, atau **SHP (ZIP)** di dialog ekspor.
+- File ekspor memakai nama label item; semua berkas shapefile dalam ZIP memakai nama dasar yang sama dengan label tersebut. Jika beberapa item dipilih, file per item dikemas dalam satu ZIP; ZIP XLS/KML/SHP dapat diimpor kembali.
 - KML dan shapefile berisi titik beserta atribut surat; surat tanpa titik tidak menghasilkan fitur spasial. Gambar tanda tangan tidak disertakan.
-- Impor menerima file XLS, KML, dan ZIP shapefile. Fitur KML/SHP dikelompokkan berdasarkan `ID_Surat`; jika ID tidak ada, fitur dalam satu file menjadi satu surat.
+- Impor menerima file XLS/KML dan ZIP berisi XLS/KML atau satu maupun beberapa shapefile. Fitur KML/SHP dikelompokkan berdasarkan `ID_Surat`; jika ID tidak ada, fitur dalam satu file menjadi satu surat.
 - Impor shapefile memerlukan geometri titik dengan proyeksi **WGS84 (EPSG:4326)**. Pilih ZIP yang menyertakan SHP, SHX, DBF, dan PRJ.
 
 ### Tips Penggunaan
@@ -124,4 +135,4 @@ MIT License - Silakan digunakan dan dimodifikasi sesuai kebutuhan.
 
 ---
 
-*Dibuat dengan ❤️ untuk kemudahan survey lapangan dan administrasi pertanahan.*
+*Dibuat dengan ❤️ untuk kebutuhan membuat surat permohonan telaah status kawasan hutan pada Dinas kehutanan dan Lingkungan Hidup Prov. Sulawesi Barat, kemudahan survey lapangan dan administrasi pertanahan.*
