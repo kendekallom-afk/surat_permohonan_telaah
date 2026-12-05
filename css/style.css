@@ -846,8 +846,7 @@
             box-shadow: none;
             background: #e2e8f0;
         }
-        #map-view .view-header,
-        #map-view .map-status {
+        #map-view .view-header {
             position: absolute;
             z-index: 1100;
             left: 10px;
@@ -929,18 +928,6 @@
             font-size: 13px;
             line-height: 1.2;
         }
-        #map-view .map-status {
-            top: auto;
-            bottom: max(10px, env(safe-area-inset-bottom));
-            max-width: calc(100% - 145px);
-            padding: 6px 9px;
-            border: 1px solid rgba(226, 232, 240, 0.9);
-            border-radius: 10px;
-            background: rgba(255, 255, 255, 0.94);
-            box-shadow: 0 2px 8px rgba(15, 23, 42, 0.2);
-            font-size: 11px;
-            line-height: 1.35;
-        }
         #map {
             height: 100%;
             min-height: 0;
@@ -964,6 +951,12 @@
             height: 32px;
             font-size: 20px;
             line-height: 32px;
+        }
+        #map-view .leaflet-control-attribution {
+            width: fit-content;
+            max-width: 100%;
+            box-sizing: border-box;
+            text-align: right;
         }
         .map-overlay-actions {
             position: absolute;
@@ -1106,9 +1099,10 @@
             fill: #fff;
         }
         .map-status {
-            display: flex;
+            display: inline-flex;
             align-items: center;
             gap: 5px;
+            white-space: nowrap;
         }
         .map-quick-actions {
             position: absolute;

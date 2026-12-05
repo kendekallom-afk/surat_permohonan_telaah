@@ -574,6 +574,12 @@
                 rotateControl: false
             }).setView([-2.672878, 118.848438], 13);
             mapInstance.attributionControl.setPrefix(
+                '<span class="map-status">' +
+                'Akurasi <span id="map-acc">-</span> m <span class="map-status-separator" aria-hidden="true">·</span> ' +
+                'GPS <span id="map-sat-status" class="map-signal" role="img" aria-label="Sinyal GPS mencari">' +
+                '<span class="map-signal-bar"></span><span class="map-signal-bar"></span>' +
+                '<span class="map-signal-bar"></span><span class="map-signal-bar"></span>' +
+                '<span class="map-signal-bar"></span></span></span> | ' +
                 '<span id="map-crosshair-coordinates" class="map-crosshair-coordinates" title="Koordinat crosshair (longitude, latitude)">—, —</span> | ' +
                 '<a href="https://leafletjs.com" title="A JavaScript library for interactive maps">Leaflet</a>'
             );
