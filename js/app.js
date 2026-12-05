@@ -107,13 +107,58 @@
             newNo.onclick = function () { modal.style.display = 'none'; };
         }
 
+        // ============================================
+        // KEYBOARD HP: fokus & buka ulang keyboard
+        // ============================================
+        function adalahFieldTeks(el) {
+            if (!el || !el.tagName) return false;
+            if (el.tagName === 'TEXTAREA') return true;
+            if (el.tagName !== 'INPUT') return false;
+            const tipe = (el.getAttribute('type') || 'text').toLowerCase();
+            return ['text', 'search', 'tel', 'email', 'url', 'number', 'password'].includes(tipe);
+        }
+
+        function keyboardSedangTerbuka() {
+            const vv = window.visualViewport;
+            if (!vv) return false;
+            return (window.innerHeight - vv.height) > 120;
+        }
+
+        function fokusDanBukaKeyboard(el) {
+            if (!el) return;
+            const panjang = (el.value || '').length;
+            try { el.focus(); } catch (e) {}
+            try { el.setSelectionRange(panjang, panjang); } catch (e) {}
+            // Cadangan: jika browser menolak fokus sinkron (elemen belum tampil)
+            requestAnimationFrame(() => {
+                if (document.activeElement !== el) {
+                    try { el.focus(); } catch (e) {}
+                }
+            });
+        }
+
+        // Jika keyboard ditutup (tombol back/Selesai) input tetap "fokus" sehingga
+        // ketukan berikutnya tidak memunculkan keyboard. Paksa blur lalu fokus lagi.
+        document.addEventListener('click', function (event) {
+            const el = event.target;
+            if (!adalahFieldTeks(el)) return;
+            if (document.activeElement !== el) return;   // fokus normal, biarkan browser
+            if (keyboardSedangTerbuka()) return;         // keyboard sudah terbuka
+            const awal = el.selectionStart, akhir = el.selectionEnd;
+            el.blur();
+            el.focus();
+            try { el.setSelectionRange(awal, akhir); } catch (e) {}
+        }, true);
+
         function showPrompt(msg, defaultVal, onSubmit, onDelete) {
             const modal = document.getElementById('custom-prompt-modal');
             document.getElementById('custom-prompt-msg').innerText = msg;
             const inputEl = document.getElementById('custom-prompt-input');
             inputEl.value = defaultVal || '';
             modal.style.display = 'flex';
-            setTimeout(() => inputEl.focus(), 100);
+            // Fokus HARUS dipanggil sinkron di dalam event klik (user gesture),
+            // kalau lewat setTimeout, keyboard HP sering tidak muncul.
+            fokusDanBukaKeyboard(inputEl);
 
             const okBtn = document.getElementById('custom-prompt-ok');
             const cancelBtn = document.getElementById('custom-prompt-cancel');
@@ -2886,54 +2931,61 @@ function buatPaketEksporTerpilih(daftarSurat, format) {
 }
 
 function shareDataTersimpan(daftarSurat, format) {
-    if (!navigator.share || !navigator.canShare) {
-        showToast('Browser ini tidak mendukung berbagi file. Gunakan Export untuk mengunduh data.');
-        return;
-    }
-
     let paketEkspor;
-    let shareData;
+    let shareData = null;
+    let fallbackAlasan = '';
+
     try {
         paketEkspor = buatPaketEksporTerpilih(daftarSurat, format);
-        const tipeFileShare = paketEkspor.mimeType === 'application/zip'
-            ? 'application/octet-stream'
-            : paketEkspor.mimeType;
-        const file = new File([paketEkspor.konten], paketEkspor.namaFile, { type: tipeFileShare });
-        const judul = daftarSurat.length === 1
-            ? labelDataTersimpan(daftarSurat[0])
-            : `${daftarSurat.length} Data Tersimpan`;
-        const shareData = {
-            title: judul,
-            text: daftarSurat.length === 1
-                ? `Data tersimpan: ${labelDataTersimpan(daftarSurat[0])}`
-                : `${daftarSurat.length} data tersimpan`,
-            files: [file]
-        };
-        if (!navigator.canShare(shareData)) {
-            if (paketEkspor.mimeType === 'application/zip') {
-                unduhZipUntukShareManual(paketEkspor, 'Perangkat tidak mendukung Share ZIP langsung.');
-                return;
-            }
-            showToast('Perangkat ini tidak mendukung berbagi file dengan format tersebut.');
-            return;
-        }
     } catch (err) {
         console.error('Gagal menyiapkan file untuk dibagikan:', err);
         showToast('Gagal menyiapkan file: ' + err.message);
         return;
     }
 
-    const tanganiKegagalanShare = (err) => {
-        if (err.name === 'AbortError') return;
+    const judul = daftarSurat.length === 1
+        ? labelDataTersimpan(daftarSurat[0])
+        : `${daftarSurat.length} Data Tersimpan`;
+    const teks = daftarSurat.length === 1
+        ? `Data tersimpan: ${labelDataTersimpan(daftarSurat[0])}`
+        : `${daftarSurat.length} data tersimpan`;
 
-        console.error('Gagal membagikan data tersimpan:', err);
-        const ditolakIzin = err.name === 'NotAllowedError' ||
-            /permission denied/i.test(err.message || '');
-        if (ditolakIzin && paketEkspor.mimeType === 'application/zip') {
-            unduhZipUntukShareManual(paketEkspor, 'Izin Share ZIP ditolak.');
-            return;
+    if (!navigator.share || !navigator.canShare) {
+        fallbackAlasan = 'Browser ini tidak mendukung berbagi file.';
+    } else {
+        // Coba beberapa tipe MIME; tiap browser punya daftar tipe file yang diizinkan.
+        const kandidatTipe = paketEkspor.mimeType === 'application/zip'
+            ? ['application/zip', 'application/octet-stream']
+            : paketEkspor.mimeType === 'application/vnd.google-earth.kml+xml'
+                ? [paketEkspor.mimeType, 'text/xml', 'application/octet-stream']
+                : paketEkspor.mimeType === 'application/vnd.ms-excel'
+                    ? [paketEkspor.mimeType, 'application/octet-stream']
+                    : [paketEkspor.mimeType];
+
+        for (const tipe of kandidatTipe) {
+            try {
+                const file = new File([paketEkspor.konten], paketEkspor.namaFile, { type: tipe });
+                const calon = { title: judul, text: teks, files: [file] };
+                if (navigator.canShare(calon)) { shareData = calon; break; }
+                // Beberapa browser menolak jika ada title/text bersama files
+                const hanyaFile = { files: [file] };
+                if (navigator.canShare(hanyaFile)) { shareData = hanyaFile; break; }
+            } catch (err) {
+                console.warn('canShare gagal untuk tipe ' + tipe, err);
+            }
         }
-        showToast('Gagal membagikan data: ' + err.message);
+        if (!shareData) fallbackAlasan = 'Perangkat tidak mendukung Share file ini langsung.';
+    }
+
+    if (!shareData) {
+        unduhFileUntukShareManual(paketEkspor, fallbackAlasan);
+        return;
+    }
+
+    const tanganiKegagalanShare = (err) => {
+        if (err && err.name === 'AbortError') return;
+        console.error('Gagal membagikan data tersimpan:', err);
+        unduhFileUntukShareManual(paketEkspor, 'Share gagal (' + ((err && err.message) || 'tidak diketahui') + ').');
     };
 
     try {
@@ -2943,13 +2995,13 @@ function shareDataTersimpan(daftarSurat, format) {
     }
 }
 
-function unduhZipUntukShareManual(paketEkspor, alasan) {
+function unduhFileUntukShareManual(paketEkspor, alasan) {
     try {
         unduhFile(paketEkspor.konten, paketEkspor.namaFile, paketEkspor.mimeType);
-        showToast(`${alasan} File ZIP diunduh; bagikan melalui aplikasi Files.`);
+        showToast(`${alasan} File diunduh; bagikan melalui aplikasi Files.`);
     } catch (err) {
-        console.error('Gagal mengunduh ZIP untuk dibagikan:', err);
-        showToast(`${alasan} ZIP gagal diunduh: ${err.message}`);
+        console.error('Gagal mengunduh file untuk dibagikan:', err);
+        showToast(`${alasan} File gagal diunduh: ${err.message}`);
     }
 }
 
