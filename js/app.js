@@ -2891,9 +2891,14 @@ function shareDataTersimpan(daftarSurat, format) {
         return;
     }
 
+    let paketEkspor;
+    let shareData;
     try {
-        const paketEkspor = buatPaketEksporTerpilih(daftarSurat, format);
-        const file = new File([paketEkspor.konten], paketEkspor.namaFile, { type: paketEkspor.mimeType });
+        paketEkspor = buatPaketEksporTerpilih(daftarSurat, format);
+        const tipeFileShare = paketEkspor.mimeType === 'application/zip'
+            ? 'application/octet-stream'
+            : paketEkspor.mimeType;
+        const file = new File([paketEkspor.konten], paketEkspor.namaFile, { type: tipeFileShare });
         const judul = daftarSurat.length === 1
             ? labelDataTersimpan(daftarSurat[0])
             : `${daftarSurat.length} Data Tersimpan`;
@@ -2905,18 +2910,46 @@ function shareDataTersimpan(daftarSurat, format) {
             files: [file]
         };
         if (!navigator.canShare(shareData)) {
+            if (paketEkspor.mimeType === 'application/zip') {
+                unduhZipUntukShareManual(paketEkspor, 'Perangkat tidak mendukung Share ZIP langsung.');
+                return;
+            }
             showToast('Perangkat ini tidak mendukung berbagi file dengan format tersebut.');
             return;
         }
-        navigator.share(shareData).catch((err) => {
-            if (err.name !== 'AbortError') {
-                console.error('Gagal membagikan data tersimpan:', err);
-                showToast('Gagal membagikan data: ' + err.message);
-            }
-        });
     } catch (err) {
         console.error('Gagal menyiapkan file untuk dibagikan:', err);
         showToast('Gagal menyiapkan file: ' + err.message);
+        return;
+    }
+
+    const tanganiKegagalanShare = (err) => {
+        if (err.name === 'AbortError') return;
+
+        console.error('Gagal membagikan data tersimpan:', err);
+        const ditolakIzin = err.name === 'NotAllowedError' ||
+            /permission denied/i.test(err.message || '');
+        if (ditolakIzin && paketEkspor.mimeType === 'application/zip') {
+            unduhZipUntukShareManual(paketEkspor, 'Izin Share ZIP ditolak.');
+            return;
+        }
+        showToast('Gagal membagikan data: ' + err.message);
+    };
+
+    try {
+        navigator.share(shareData).catch(tanganiKegagalanShare);
+    } catch (err) {
+        tanganiKegagalanShare(err);
+    }
+}
+
+function unduhZipUntukShareManual(paketEkspor, alasan) {
+    try {
+        unduhFile(paketEkspor.konten, paketEkspor.namaFile, paketEkspor.mimeType);
+        showToast(`${alasan} File ZIP diunduh; bagikan melalui aplikasi Files.`);
+    } catch (err) {
+        console.error('Gagal mengunduh ZIP untuk dibagikan:', err);
+        showToast(`${alasan} ZIP gagal diunduh: ${err.message}`);
     }
 }
 
