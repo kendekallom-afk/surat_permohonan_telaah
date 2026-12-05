@@ -29,7 +29,7 @@
    - Titik akan tersimpan di daftar log
    - Klik popup informasi titik untuk mengubah nama atau koordinatnya
    - Pada dialog edit, ikon bin menghapus titik yang sedang dipilih saja
-   - Banner peta menampilkan status GPS, koordinat longitude dan latitude posisi crosshair, serta atribusi Leaflet dan Google
+   - Banner peta menampilkan status GPS, koordinat longitude dan latitude posisi crosshair hingga lima angka desimal, serta atribusi Google
 
 4. **Isi Data Pemohon**
    - Klik header **📄 Data Pemohon & Lokasi** untuk membuka form

@@ -956,6 +956,7 @@
             width: fit-content;
             max-width: 100%;
             box-sizing: border-box;
+            background: rgba(255, 255, 255, 0.95);
             text-align: right;
         }
         .map-overlay-actions {
