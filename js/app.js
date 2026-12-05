@@ -129,8 +129,15 @@
 
             newOk.onclick = function () {
                 const val = inputEl.value;
+                inputEl.blur();
                 modal.style.display = 'none';
                 onSubmit(val);
+            };
+            inputEl.onkeydown = function (event) {
+                if (event.key === 'Enter') {
+                    event.preventDefault();
+                    newOk.click();
+                }
             };
             newCancel.onclick = function () { modal.style.display = 'none'; };
             newDelete.onclick = function () {
@@ -260,6 +267,35 @@
                 setTimeout(() => mapInstance.invalidateSize(), 0);
             }
             if (isWysiwyg) renderSuratWysiwyg();
+        }
+
+        function ambilHalamanUtama() {
+            return localStorage.getItem('halamanUtama') === 'wysiwyg' ? 'wysiwyg' : 'map';
+        }
+
+        function perbaruiCheckboxHalamanUtama() {
+            const halamanUtama = ambilHalamanUtama();
+            const checkboxPeta = document.getElementById('main-page-map');
+            const checkboxSurat = document.getElementById('main-page-wysiwyg');
+            if (checkboxPeta) checkboxPeta.checked = halamanUtama === 'map';
+            if (checkboxSurat) checkboxSurat.checked = halamanUtama === 'wysiwyg';
+        }
+
+        function aturHalamanUtama(view, checked) {
+            if (view !== 'map' && view !== 'wysiwyg') {
+                throw new Error('Halaman utama tidak valid.');
+            }
+
+            const halamanUtama = checked ? view : 'map';
+            try {
+                localStorage.setItem('halamanUtama', halamanUtama);
+            } catch (error) {
+                console.error('Gagal menyimpan pilihan halaman utama:', error);
+                perbaruiCheckboxHalamanUtama();
+                showToast('Gagal menyimpan pilihan halaman utama: ' + error.message);
+                return;
+            }
+            perbaruiCheckboxHalamanUtama();
         }
 
         function editFieldWysiwyg(fieldId) {
@@ -2477,7 +2513,6 @@ function validasiForm(nilai) {
     if (!nilai.nama_pemohon) return 'Nama pemohon wajib diisi.';
     if (!nilai.no_hp)        return 'No. HP wajib diisi.';
     if (!nilai.desa)         return 'Desa/Kelurahan wajib diisi.';
-    if (!daftarTitik || daftarTitik.length === 0) return 'Minimal satu titik GPS harus diambil.';
     return null;
 }
 
@@ -2720,13 +2755,23 @@ function bukaDialogEkspor() {
     if (modal) modal.style.display = 'flex';
 }
 
-function bukaDialogShareData(idSurat) {
-    dbAmbilSurat(idSurat).then((surat) => {
-        if (!surat) {
-            showToast('Data tidak ditemukan.');
+function bukaDialogShareDataTerpilih() {
+    const idTerpilih = ambilIdTerpilih();
+    if (idTerpilih.length === 0) {
+        showToast('Pilih data yang akan dibagikan.');
+        return;
+    }
+
+    Promise.all(idTerpilih.map((id) => dbAmbilSurat(id))).then((daftarSurat) => {
+        const valid = daftarSurat
+            .filter((surat) => surat !== null && surat !== undefined)
+            .sort((a, b) => (a.id_surat || '').localeCompare(b.id_surat || ''));
+        if (valid.length === 0) {
+            showToast('Tidak ada data yang bisa dibagikan.');
             return;
         }
-        dataTersimpanUntukDibagikan = surat;
+
+        dataTersimpanUntukDibagikan = valid;
         aturModeDialogEkspor('share');
         const modal = document.getElementById('modal-export-format');
         if (modal) modal.style.display = 'flex';
@@ -2745,7 +2790,7 @@ function aturModeDialogEkspor(mode) {
 
     if (mode === 'share') {
         if (judul) judul.textContent = 'Pilih Format untuk Share';
-        if (deskripsi) deskripsi.textContent = 'File akan dibagikan melalui aplikasi yang tersedia di perangkat.';
+        if (deskripsi) deskripsi.textContent = 'Satu data dibagikan sebagai file; beberapa data digabungkan menjadi ZIP, lalu dibagikan melalui aplikasi yang tersedia.';
         if (tombol) tombol.textContent = 'Share';
     } else {
         if (judul) judul.textContent = 'Pilih Format Ekspor';
@@ -2771,57 +2816,92 @@ function konfirmasiEksporData() {
     }
     const mode = aksiDialogEkspor;
     const suratUntukDibagikan = dataTersimpanUntukDibagikan;
-    tutupDialogEkspor();
     if (mode === 'share') {
-        if (!suratUntukDibagikan) {
+        if (!Array.isArray(suratUntukDibagikan) || suratUntukDibagikan.length === 0) {
+            tutupDialogEkspor();
             showToast('Data yang akan dibagikan tidak ditemukan.');
             return;
         }
         shareDataTersimpan(suratUntukDibagikan, pilihan.value);
+        tutupDialogEkspor();
         return;
     }
+    tutupDialogEkspor();
     exportDataTerpilih(pilihan.value);
 }
 
-function buatFileEksporUntukShare(surat, format) {
-    let konten;
-    let mimeType;
-    let namaFile;
-
+function buatPaketEksporTerpilih(daftarSurat, format) {
+    const banyakData = daftarSurat.length > 1;
     if (format === 'shp') {
-        const namaDasar = buatNamaDasarPerData([surat])[0];
-        const files = buatFileShapefile([surat], namaDasar);
+        const files = [];
+        const namaDasarPerData = buatNamaDasarPerData(daftarSurat);
+        daftarSurat.forEach((surat, index) => {
+            files.push.apply(files, buatFileShapefile([surat], namaDasarPerData[index]));
+        });
         if (files.length === 0) {
-            throw new Error('Data tidak memiliki titik koordinat untuk dibagikan sebagai SHP.');
+            throw new Error('Data terpilih tidak memiliki titik koordinat untuk SHP.');
         }
-        konten = new Blob([buatZipTanpaKompresi(files)], { type: 'application/zip' });
-        mimeType = 'application/zip';
-        namaFile = buatNamaFileEkspor([surat], 'zip');
-    } else {
-        konten = buatKontenEksporSatu(surat, format);
-        if (konten === null) {
-            throw new Error('Data tidak memiliki titik koordinat untuk dibagikan dalam format ini.');
-        }
-        mimeType = format === 'txt' ? 'text/plain' :
-            format === 'xls' ? 'application/vnd.ms-excel' :
-                'application/vnd.google-earth.kml+xml';
-        namaFile = buatNamaFileEkspor([surat], format);
+        return {
+            konten: new Blob([buatZipTanpaKompresi(files)], { type: 'application/zip' }),
+            namaFile: buatNamaFileEkspor(daftarSurat, 'zip'),
+            mimeType: 'application/zip'
+        };
     }
 
-    return new File([konten], namaFile, { type: mimeType });
+    if (banyakData) {
+        const files = [];
+        const namaDasarPerData = buatNamaDasarPerData(daftarSurat);
+        daftarSurat.forEach((surat, index) => {
+            const konten = buatKontenEksporSatu(surat, format);
+            if (konten !== null) {
+                files.push({
+                    name: `${namaDasarPerData[index]}.${format}`,
+                    data: new TextEncoder().encode(konten)
+                });
+            }
+        });
+        if (files.length === 0) {
+            throw new Error('Tidak ada data berkoordinat untuk KML.');
+        }
+        return {
+            konten: new Blob([buatZipTanpaKompresi(files)], { type: 'application/zip' }),
+            namaFile: buatNamaFileEkspor(daftarSurat, 'zip'),
+            mimeType: 'application/zip'
+        };
+    }
+
+    const konten = buatKontenEksporSatu(daftarSurat[0], format);
+    if (konten === null) {
+        throw new Error('Data terpilih tidak memiliki titik koordinat untuk format ini.');
+    }
+
+    const mimeType = format === 'txt' ? 'text/plain' :
+        format === 'xls' ? 'application/vnd.ms-excel' :
+            'application/vnd.google-earth.kml+xml';
+    return {
+        konten,
+        namaFile: buatNamaFileEkspor(daftarSurat, format),
+        mimeType
+    };
 }
 
-function shareDataTersimpan(surat, format) {
+function shareDataTersimpan(daftarSurat, format) {
     if (!navigator.share || !navigator.canShare) {
         showToast('Browser ini tidak mendukung berbagi file. Gunakan Export untuk mengunduh data.');
         return;
     }
 
     try {
-        const file = buatFileEksporUntukShare(surat, format);
+        const paketEkspor = buatPaketEksporTerpilih(daftarSurat, format);
+        const file = new File([paketEkspor.konten], paketEkspor.namaFile, { type: paketEkspor.mimeType });
+        const judul = daftarSurat.length === 1
+            ? labelDataTersimpan(daftarSurat[0])
+            : `${daftarSurat.length} Data Tersimpan`;
         const shareData = {
-            title: labelDataTersimpan(surat),
-            text: `Data tersimpan: ${labelDataTersimpan(surat)}`,
+            title: judul,
+            text: daftarSurat.length === 1
+                ? `Data tersimpan: ${labelDataTersimpan(daftarSurat[0])}`
+                : `${daftarSurat.length} data tersimpan`,
             files: [file]
         };
         if (!navigator.canShare(shareData)) {
@@ -2866,49 +2946,9 @@ function exportDataTerpilih(format) {
 
         // Urutkan berdasarkan ID_Surat supaya rapi
         valid.sort((a, b) => (a.id_surat || '').localeCompare(b.id_surat || ''));
-        const namaDasarPerData = buatNamaDasarPerData(valid);
-        const banyakData = valid.length > 1;
-
-        if (format === 'shp') {
-            const files = [];
-            valid.forEach((surat, index) => {
-                files.push.apply(files, buatFileShapefile([surat], namaDasarPerData[index]));
-            });
-            if (files.length === 0) {
-                showToast('Data terpilih tidak memiliki titik koordinat untuk diekspor.');
-                return;
-            }
-            const blob = new Blob([buatZipTanpaKompresi(files)], { type: 'application/zip' });
-            unduhFile(blob, buatNamaFileEkspor(valid, 'zip'), 'application/zip');
-        } else if (banyakData) {
-            const files = [];
-            valid.forEach((surat, index) => {
-                const content = buatKontenEksporSatu(surat, format);
-                if (content !== null) {
-                    files.push({
-                        name: `${namaDasarPerData[index]}.${format}`,
-                        data: new TextEncoder().encode(content)
-                    });
-                }
-            });
-            if (files.length === 0) {
-                showToast('Tidak ada data berkoordinat untuk diekspor ke KML.');
-                return;
-            }
-            const blob = new Blob([buatZipTanpaKompresi(files)], { type: 'application/zip' });
-            unduhFile(blob, buatNamaFileEkspor(valid, 'zip'), 'application/zip');
-        } else {
-            const content = buatKontenEksporSatu(valid[0], format);
-            if (content === null) {
-                showToast('Data terpilih tidak memiliki titik koordinat untuk diekspor.');
-                return;
-            }
-            const mimeType = format === 'txt' ? 'text/plain' :
-                format === 'xls' ? 'application/vnd.ms-excel' :
-                    'application/vnd.google-earth.kml+xml';
-            unduhFile(content, buatNamaFileEkspor(valid, format), mimeType);
-        }
-        showToast(`✅ ${valid.length} data berhasil diekspor${banyakData || format === 'shp' ? ' ke ZIP.' : '.'}`);
+        const paketEkspor = buatPaketEksporTerpilih(valid, format);
+        unduhFile(paketEkspor.konten, paketEkspor.namaFile, paketEkspor.mimeType);
+        showToast(`✅ ${valid.length} data berhasil diekspor${paketEkspor.mimeType === 'application/zip' ? ' ke ZIP.' : '.'}`);
     }).catch((err) => {
         console.error('Gagal export:', err);
         showToast('Gagal export data: ' + err.message);
@@ -4208,15 +4248,6 @@ function renderDaftarData(daftar) {
                     <div class="item-nama-row">
                         <div class="item-nama">${nama}</div>
                         <button type="button" class="btn-rename-data" title="Rename data tersimpan" aria-label="Rename data tersimpan">Rename</button>
-                        <button type="button" class="btn-share-data" title="Share data tersimpan" aria-label="Share data tersimpan">
-                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                                <circle cx="18" cy="5" r="3"></circle>
-                                <circle cx="6" cy="12" r="3"></circle>
-                                <circle cx="18" cy="19" r="3"></circle>
-                                <path d="m8.7 10.7 6.6-4.4"></path>
-                                <path d="m8.7 13.3 6.6 4.4"></path>
-                            </svg>
-                        </button>
                     </div>
                     <div class="item-meta">
                         ${tgl}<span class="pemisah">·</span>${desa}
@@ -4243,11 +4274,6 @@ function renderDaftarData(daftar) {
         renameButton.addEventListener('click', (ev) => {
             ev.stopPropagation();
             renameDataTersimpan(el.getAttribute('data-id'));
-        });
-        const shareButton = el.querySelector('.btn-share-data');
-        shareButton.addEventListener('click', (ev) => {
-            ev.stopPropagation();
-            bukaDialogShareData(el.getAttribute('data-id'));
         });
     });
 }
@@ -4402,6 +4428,10 @@ document.addEventListener('DOMContentLoaded', inisialisasiDatabase);
 document.addEventListener('DOMContentLoaded', () => {
     initMap();
 });
+document.addEventListener('DOMContentLoaded', () => {
+    perbaruiCheckboxHalamanUtama();
+    tampilkanView(ambilHalamanUtama());
+});
 
 /* ============================================================
    SIMPAN KE DAFTAR — dari form ke IndexedDB
@@ -4425,7 +4455,6 @@ function validasiForm(nilai) {
     if (!nilai.nama_pemohon) return 'Nama pemohon wajib diisi.';
     if (!nilai.no_hp)        return 'No. HP wajib diisi.';
     if (!nilai.desa)         return 'Desa/Kelurahan wajib diisi.';
-    if (!daftarTitik || daftarTitik.length === 0) return 'Minimal satu titik GPS harus diambil.';
     return null;
 }
 

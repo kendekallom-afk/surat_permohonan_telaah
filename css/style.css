@@ -199,6 +199,23 @@
         .wysiwyg-menu-item:hover {
             background: #f1f5f9;
         }
+        .main-page-menu-item {
+            display: flex;
+            align-items: center;
+            gap: 9px;
+            margin-top: 4px;
+            padding: 9px 10px;
+            border-top: 1px solid var(--slate-200);
+            color: var(--slate-800);
+            font-size: 13px;
+            cursor: pointer;
+        }
+        .main-page-menu-item input {
+            width: 16px;
+            height: 16px;
+            margin: 0;
+            accent-color: var(--primary);
+        }
         .wysiwyg-print-button {
             background: #7c3aed;
         }
@@ -663,9 +680,10 @@
             background: rgba(15, 23, 42, 0.6);
             backdrop-filter: blur(4px);
             z-index: 99999;
-            align-items: center;
+            align-items: flex-start;
             justify-content: center;
             padding: 20px;
+            overflow-y: auto;
         }
         .custom-modal-box {
             background: #fff;
@@ -1242,25 +1260,27 @@
     color: #1e40af;
 }
 
-.item-data .btn-share-data {
+.btn-share-selected {
     display: flex;
     flex-shrink: 0;
+    width: 34px;
+    height: 32px;
     align-items: center;
     justify-content: center;
     border: 0;
     border-radius: 5px;
-    padding: 3px;
-    background: transparent;
+    padding: 6px;
+    background: #e0f2fe;
     color: #1d4ed8;
     cursor: pointer;
 }
 
-.item-data .btn-share-data svg {
-    width: 17px;
-    height: 17px;
+.btn-share-selected svg {
+    width: 18px;
+    height: 18px;
 }
 
-.item-data .btn-share-data:hover {
+.btn-share-selected:hover {
     background: #dbeafe;
     color: #1e40af;
 }

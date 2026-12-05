@@ -56,9 +56,11 @@
 - Data tersimpan juga dapat dibuka dari menu editor surat, tepat di bawah **Cetak**.
 - Nama item dapat diubah lewat tombol **Rename** di samping nama; nama ini hanya label dan tidak mengubah nama pemohon.
 - Label yang sama dibedakan otomatis dengan akhiran **(1)**, **(2)**, dan seterusnya.
-- Tombol share pada setiap item membuka pilihan format lalu membagikan file melalui aplikasi yang tersedia di perangkat.
+- Pilih satu atau beberapa item tersimpan, lalu tekan ikon Share di samping Export. Jika lebih dari satu item dipilih, file hasil ekspor digabungkan menjadi ZIP untuk dibagikan.
 - Saat data dibuka dari peta atau editor, petunjuk di bawah **Pilih Semua** menjelaskan tindakan klik pada nama item.
 - Menyimpan perubahan pada data yang dibuka menawarkan pilihan untuk memperbarui data tersebut atau menyimpannya sebagai item baru. Penghapusan titik dari peta tetap memakai alur simpan yang sudah ada.
+- Data dari form dapat disimpan ke daftar tanpa titik koordinat; titik koordinat tetap diperlukan untuk melihat atau mencetak surat.
+- Pilih **Main page** di bagian bawah dropdown peta atau editor surat untuk menentukan tampilan yang dibuka saat PWA dibuka berikutnya.
 - **Clear Form** mengosongkan formulir editor; kolom wajib ditandai dengan **\*** pada petunjuk pengisian.
 - Pilih satu atau beberapa surat pada menu **Data Tersimpan**, lalu pilih format **TXT**, **XLS**, **KML**, atau **SHP (ZIP)** di dialog ekspor.
 - File ekspor memakai nama label item; semua berkas shapefile dalam ZIP memakai nama dasar yang sama dengan label tersebut. Jika beberapa item dipilih, file per item dikemas dalam satu ZIP; ZIP XLS/KML/SHP dapat diimpor kembali.

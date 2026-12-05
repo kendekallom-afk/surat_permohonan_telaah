@@ -145,6 +145,10 @@
                             </svg>
                             <span class="map-action-label">Salin data</span>
                         </button>
+                        <label class="main-page-menu-item">
+                            <input type="checkbox" id="main-page-map" checked onchange="aturHalamanUtama('map', this.checked)">
+                            <span>Main page</span>
+                        </label>
                     </div>
                 </div>
             </div>
@@ -165,6 +169,9 @@
                 <div class="map-crosshair" aria-hidden="true"><span class="map-crosshair-dot"></span></div>
                 <div id="map-crosshair-distance" class="map-crosshair-distance" aria-live="polite">— m</div>
                 <div class="map-quick-actions">
+                    <button type="button" class="map-quick-button map-quick-save" onclick="simpanTitikDariPetaDenganNama()" title="Simpan titik bernama" aria-label="Simpan titik bernama">
+                        <span aria-hidden="true">💾</span>
+                    </button>
                     <button type="button" class="map-quick-button map-quick-delete" onclick="hapusSemuaTitik(true)" title="Hapus Semua Titik" aria-label="Hapus Semua Titik">
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                             <path d="M3 6h18"></path>
@@ -433,6 +440,10 @@
                                     <button type="button" class="wysiwyg-menu-item" onclick="tutupMenuWysiwyg(); bukaPopupData()">Data Tersimpan</button>
                                     <button type="button" class="wysiwyg-menu-item" onclick="tutupMenuWysiwyg(); mulaiSuratBaru()">Clear Form</button>
                                     <button type="button" class="wysiwyg-menu-item" onclick="tutupMenuWysiwyg(); tampilkanView('gps')">← Form Surat</button>
+                                    <label class="main-page-menu-item">
+                                        <input type="checkbox" id="main-page-wysiwyg" onchange="aturHalamanUtama('wysiwyg', this.checked)">
+                                        <span>Main page</span>
+                                    </label>
                                 </div>
                             </div>
                         </div>
@@ -542,7 +553,7 @@
     <div id="custom-prompt-modal" class="custom-modal-overlay">
         <div class="custom-modal-box">
             <p id="custom-prompt-msg" class="custom-modal-msg"></p>
-            <input id="custom-prompt-input" class="custom-modal-input" type="text">
+            <input id="custom-prompt-input" class="custom-modal-input" type="text" enterkeyhint="done">
             <div class="custom-modal-actions">
                 <button id="custom-prompt-ok" style="background:var(--success);color:#fff;">Simpan</button>
                 <button id="custom-prompt-cancel" style="background:var(--slate-600);color:#fff;">Batal</button>
@@ -577,14 +588,23 @@
         </div>
 
         <!-- Baris kontrol (checkbox induk + tombol) -->
-        <div id="daftar-kontrol" style="display: flex; justify-content: space-between; align-items: center; padding: 10px 16px; border-bottom: 1px solid #e2e8f0; background: #f8fafc;">
+        <div id="daftar-kontrol" style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; padding: 10px 16px; border-bottom: 1px solid #e2e8f0; background: #f8fafc;">
             <div>
                 <label style="display: flex; align-items: center; gap: 8px; cursor: pointer; font-size: 13px; color: #475569; font-weight: 600;">
                     <input type="checkbox" id="cb-pilih-semua" onchange="togglePilihSemua(this.checked)" style="width: 16px; height: 16px; cursor: pointer;">
                     Pilih Semua
                 </label>
             </div>
-            <div style="display: flex; gap: 8px;">
+            <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+                <button type="button" class="btn-share-selected" onclick="bukaDialogShareDataTerpilih()" title="Share data terpilih" aria-label="Share data terpilih">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <circle cx="18" cy="5" r="3"></circle>
+                        <circle cx="6" cy="12" r="3"></circle>
+                        <circle cx="18" cy="19" r="3"></circle>
+                        <path d="m8.7 10.7 6.6-4.4"></path>
+                        <path d="m8.7 13.3 6.6 4.4"></path>
+                    </svg>
+                </button>
                 <button onclick="bukaDialogEkspor()" style="padding: 6px 12px; background: #1d6ed8; color: white; border: none; border-radius: 6px; font-size: 13px; cursor: pointer;">⬇️ Export</button>
                 <button onclick="hapusDataTerpilih()" style="padding: 6px 12px; background: #dc2626; color: white; border: none; border-radius: 6px; font-size: 13px; cursor: pointer;">🗑️ Hapus</button>
             </div>
@@ -643,7 +663,7 @@
         </div>
         <div id="custom-label-simpan-wrap" hidden style="margin-bottom: 18px;">
             <label for="custom-label-simpan" style="display: block; margin-bottom: 6px; color: #475569; font-size: 13px;">Nama label baru</label>
-            <input id="custom-label-simpan" class="custom-modal-input" type="text" placeholder="Masukkan nama label">
+            <input id="custom-label-simpan" class="custom-modal-input" type="text" placeholder="Masukkan nama label" enterkeyhint="done" onkeydown="if(event.key === 'Enter'){event.preventDefault(); this.blur(); konfirmasiSimpanData();}">
         </div>
         <div class="custom-modal-actions">
             <button type="button" onclick="tutupDialogSimpanData()" style="background: #e2e8f0; color: #334155;">Batal</button>
