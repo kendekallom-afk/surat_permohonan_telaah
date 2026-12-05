@@ -279,11 +279,15 @@
             document.getElementById("lat").innerText = "Error Akses GPS";
             document.getElementById("lng").innerText = "Cek Akses Lokasi";
             document.getElementById("sat-status").innerText = "Terputus";
+            const mapAcc = document.getElementById("map-acc");
+            if (mapAcc) mapAcc.innerText = '-';
             const mapSatStatus = document.getElementById("map-sat-status");
-            mapSatStatus.setAttribute('aria-label', 'Sinyal GPS terputus');
-            mapSatStatus.querySelectorAll('.map-signal-bar').forEach((bar) => {
-                bar.classList.remove('is-active');
-            });
+            if (mapSatStatus) {
+                mapSatStatus.setAttribute('aria-label', 'Sinyal GPS terputus');
+                mapSatStatus.querySelectorAll('.map-signal-bar').forEach((bar) => {
+                    bar.classList.remove('is-active');
+                });
+            }
             if (gpsRetryTimeout === null) {
                 gpsRetryTimeout = setTimeout(() => {
                     gpsRetryTimeout = null;
@@ -574,6 +578,18 @@
                 rotateControl: false
             }).setView([-2.672878, 118.848438], 13);
             mapInstance.attributionControl.setPrefix(
+                '<span class="map-status">' +
+                '<span id="map-acc">-</span>m' +
+                '<span class="map-status-separator" aria-hidden="true">|</span>' +
+                '<svg class="map-satellite-icon" viewBox="0 0 24 24" aria-label="Satelit" role="img">' +
+                '<circle cx="12" cy="12" r="2.2" fill="currentColor"></circle>' +
+                '<path d="M8.2 8.2 5.5 5.5A2.1 2.1 0 0 0 2.5 8.5l2.7 2.7M15.8 15.8l2.7 2.7a2.1 2.1 0 0 0 3-3l-2.7-2.7" fill="none" stroke="currentColor" stroke-width="1.8"></path>' +
+                '<path d="M5.2 18.8 2 22M18.8 5.2 22 2M7 14l-3 3M14 7l3-3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"></path>' +
+                '</svg>' +
+                '<span id="map-sat-status" class="map-signal" role="img" aria-label="Sinyal GPS mencari">' +
+                '<span class="map-signal-bar"></span><span class="map-signal-bar"></span>' +
+                '<span class="map-signal-bar"></span><span class="map-signal-bar"></span>' +
+                '<span class="map-signal-bar"></span></span></span> | ' +
                 '<span id="map-crosshair-coordinates" class="map-crosshair-coordinates" title="Koordinat crosshair (longitude, latitude)">—, —</span> | ' +
                 '<a href="https://leafletjs.com" title="A JavaScript library for interactive maps">Leaflet</a>'
             );
