@@ -2,7 +2,7 @@
  * Service Worker - mGPS Point
  * Strategi adaptif: jaringan kuat memakai Network First, jaringan lemah Cache First.
  */
-const CACHE_NAME = 'mgps-point-v28';
+const CACHE_NAME = 'mgps-point-v27';
 const MAP_TILE_CACHE_NAME = 'mgps-point-map-tiles-v1';
 const STRONG_NETWORK_THRESHOLD_MBPS = 1;
 let reportedDownlinkMbps = null;
@@ -11,6 +11,7 @@ const ASSETS_TO_CACHE = [
   './index.html',
   './css/style.css',
   './js/app.js',
+  './js/i18n.js',
   './assets/M.png',
   './assets/Mlogo.png',
   './lib/jspdf.umd.min.js',

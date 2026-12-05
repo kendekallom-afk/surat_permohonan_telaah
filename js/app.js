@@ -574,13 +574,8 @@
                 rotateControl: false
             }).setView([-2.672878, 118.848438], 13);
             mapInstance.attributionControl.setPrefix(
-                '<span class="map-status">' +
-                'Akurasi <span id="map-acc">-</span> m <span class="map-status-separator" aria-hidden="true">·</span> ' +
-                '<span id="map-sat-status" class="map-signal" role="img" aria-label="Sinyal GPS mencari">' +
-                '<span class="map-signal-bar"></span><span class="map-signal-bar"></span>' +
-                '<span class="map-signal-bar"></span><span class="map-signal-bar"></span>' +
-                '<span class="map-signal-bar"></span></span></span> | ' +
-                '<span id="map-crosshair-coordinates" class="map-crosshair-coordinates" title="Koordinat crosshair (longitude, latitude)">—, —</span>'
+                '<span id="map-crosshair-coordinates" class="map-crosshair-coordinates" title="Koordinat crosshair (longitude, latitude)">—, —</span> | ' +
+                '<a href="https://leafletjs.com" title="A JavaScript library for interactive maps">Leaflet</a>'
             );
             mapInstance.on('move', updateMapCrosshairDistance);
             L.tileLayer('https://mt1.google.com/vt/lyrs=y&x={x}&y={y}&z={z}', {
@@ -647,7 +642,7 @@
             const center = mapInstance.getCenter();
             const coordinateLabel = document.getElementById('map-crosshair-coordinates');
             if (coordinateLabel) {
-                coordinateLabel.textContent = `${center.lng.toFixed(5)}, ${center.lat.toFixed(5)}`;
+                coordinateLabel.textContent = `${center.lng.toFixed(6)}, ${center.lat.toFixed(6)}`;
             }
 
             if (!distanceLabel || !Number.isFinite(Number(currentLat)) || !Number.isFinite(Number(currentLng))) {
@@ -657,7 +652,7 @@
 
             const gpsPosition = L.latLng(Number(currentLat), Number(currentLng));
             const distanceMeters = mapInstance.distance(center, gpsPosition);
-            distanceLabel.textContent = `${Math.round(distanceMeters).toLocaleString('id-ID')} m`;
+            distanceLabel.textContent = `${Math.round(distanceMeters).toLocaleString((window.I18N && I18N.locale) || 'id-ID')} m`;
             distanceLabel.title = `Jarak crosshair ke lokasi saya: ${Math.round(distanceMeters)} m`;
         }
 
@@ -4492,7 +4487,7 @@ function formatTanggalSingkat(iso) {
     try {
         const d = new Date(iso);
         if (isNaN(d.getTime())) return iso;
-        const bulan = ['Jan','Feb','Mar','Apr','Mei','Jun','Jul','Agu','Sep','Okt','Nov','Des'];
+        const bulan = (window.I18N && I18N.bulan) || ['Jan','Feb','Mar','Apr','Mei','Jun','Jul','Agu','Sep','Okt','Nov','Des'];
         return `${d.getDate()} ${bulan[d.getMonth()]} ${d.getFullYear()}`;
     } catch (e) {
         return iso;
