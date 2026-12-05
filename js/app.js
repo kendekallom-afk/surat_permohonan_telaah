@@ -616,6 +616,7 @@
         }
 
         function renderSavedPointsOnMap() {
+            if (savedRecordLayer) savedRecordLayer.clearLayers();
             if (!savedPointsLayer) return;
             savedPointsLayer.clearLayers();
             daftarTitik.forEach((t, index) => {
@@ -2618,15 +2619,17 @@ function hapusSemuaData() {
     });
 }
 /* ============================================================
-   EXPORT XLS — backup data terpilih
+   EXPORT DATA TERSIMPAN
    ============================================================ */
 
 /**
  * Dipanggil dari tombol "⬇️ Export" di popup.
- * Ambil ID yang dicentang → ambil record → bikin XLS → unduh.
+ * Ambil ID yang dicentang → ambil record → buat file sesuai format terpilih.
  */
 function exportDataTerpilih() {
     const idTerpilih = ambilIdTerpilih();
+    const formatInput = document.getElementById('export-format');
+    const format = formatInput ? formatInput.value : 'xls';
 
     if (idTerpilih.length === 0) {
         showToast('Pilih dulu data yang mau di-export.');
@@ -2648,15 +2651,83 @@ function exportDataTerpilih() {
         // Urutkan berdasarkan ID_Surat supaya rapi
         valid.sort((a, b) => (a.id_surat || '').localeCompare(b.id_surat || ''));
 
-        const konten = buatKontenXls(valid);
-        const namaFile = buatNamaFileXls();
-
-        unduhFile(konten, namaFile, 'application/vnd.ms-excel');
+        if (format === 'txt') {
+            unduhFile(buatKontenTxt(valid), buatNamaFileEkspor('txt'), 'text/plain');
+        } else if (format === 'xls') {
+            unduhFile(buatKontenXls(valid), buatNamaFileEkspor('xls'), 'application/vnd.ms-excel');
+        } else if (format === 'kml') {
+            const konten = buatKontenKml(valid);
+            if (!konten.featureCount) {
+                showToast('Data terpilih tidak memiliki titik koordinat untuk diekspor.');
+                return;
+            }
+            unduhFile(konten.text, buatNamaFileEkspor('kml'), 'application/vnd.google-earth.kml+xml');
+        } else if (format === 'shp') {
+            return buatShapefileZip(valid).then((blob) => {
+                unduhFile(blob, buatNamaFileEkspor('zip'), 'application/zip');
+                showToast(`✅ ${valid.length} data berhasil di-export.`);
+            });
+        } else {
+            throw new Error('Format ekspor tidak dikenal.');
+        }
         showToast(`✅ ${valid.length} data berhasil di-export.`);
     }).catch((err) => {
         console.error('Gagal export:', err);
         showToast('Gagal export data: ' + err.message);
     });
+}
+
+function buatKontenTxt(daftarSurat) {
+    const nilaiAtauStrip = (nilai) => nilai == null || nilai === '' ? '-' : String(nilai);
+    const baris = [
+        '========================================',
+        '       DATA PERMOHONAN & KOORDINAT',
+        '========================================'
+    ];
+
+    daftarSurat.forEach((surat, index) => {
+        if (index > 0) baris.push('', '========================================');
+        baris.push(
+            '',
+            `[DATA SURAT ${index + 1}]`,
+            `ID Surat      : ${nilaiAtauStrip(surat.id_surat)}`,
+            `Tanggal Dibuat: ${nilaiAtauStrip(surat.tanggal_dibuat)}`,
+            '',
+            '[DATA PEMOHON]',
+            `Nama Lengkap : ${nilaiAtauStrip(surat.nama_pemohon)}`,
+            `Pekerjaan    : ${nilaiAtauStrip(surat.pekerjaan)}`,
+            `Alamat KTP   : ${nilaiAtauStrip(surat.alamat_ktp)}`,
+            `No. HP/WA    : ${nilaiAtauStrip(surat.no_hp)}`,
+            `Keperluan    : ${nilaiAtauStrip(surat.keperluan)}`,
+            '',
+            '[LOKASI LAHAN]',
+            `Jalan/Dusun  : ${nilaiAtauStrip(surat.jalan_dusun)}`,
+            `Desa/Kel.    : ${nilaiAtauStrip(surat.desa)}`,
+            `Kecamatan    : ${nilaiAtauStrip(surat.kecamatan)}`,
+            `Kab/Prov     : ${nilaiAtauStrip(surat.kabupaten)}`,
+            '',
+            '----------------------------------------',
+            'DAFTAR TITIK KOORDINAT TERCEK',
+            '----------------------------------------'
+        );
+
+        const titik = surat.titik || [];
+        if (titik.length === 0) {
+            baris.push('Belum ada titik koordinat.');
+            return;
+        }
+        titik.forEach((item, pointIndex) => {
+            baris.push(
+                `${item.no_titik || pointIndex + 1}. Titik ${item.no_titik || pointIndex + 1}`,
+                `   Koordinat : ${nilaiAtauStrip(item.longitude)}, ${nilaiAtauStrip(item.latitude)}`,
+                `   Akurasi   : ±${nilaiAtauStrip(item.akurasi)} m`,
+                `   Waktu     : ${nilaiAtauStrip(item.waktu_ambil)}`,
+                ''
+            );
+        });
+    });
+
+    return baris.join('\n');
 }
 
 /**
@@ -2761,71 +2832,404 @@ function buatNamaFileXls() {
     return `backup_surat_permohonan_${y}-${m}-${d}.xls`;
 }
 
+function buatNamaFileEkspor(ekstensi) {
+    const namaXls = buatNamaFileXls();
+    return namaXls.replace(/\.xls$/i, `.${ekstensi}`);
+}
+
+function escapeXml(nilai) {
+    return String(nilai == null ? '' : nilai)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&apos;');
+}
+
+function koordinatValid(longitude, latitude) {
+    return Number.isFinite(longitude) && Number.isFinite(latitude) &&
+        longitude >= -180 && longitude <= 180 && latitude >= -90 && latitude <= 90;
+}
+
+function buatDataTitikEkspor(surat, titik, index) {
+    return {
+        ID_Surat: surat.id_surat || '',
+        Tanggal_Dibuat: surat.tanggal_dibuat || '',
+        Nama_Pemohon: surat.nama_pemohon || '',
+        Pekerjaan: surat.pekerjaan || '',
+        No_HP: surat.no_hp || '',
+        Alamat_KTP: surat.alamat_ktp || '',
+        Keperluan: surat.keperluan || '',
+        Jalan_Dusun_Lahan: surat.jalan_dusun || '',
+        Desa_Kelurahan: surat.desa || '',
+        Kecamatan: surat.kecamatan || '',
+        Kabupaten_Provinsi: surat.kabupaten || '',
+        TTD_ID: surat.ttd_id || '',
+        No_Titik: titik.no_titik || index + 1,
+        Longitude: Number(titik.longitude),
+        Latitude: Number(titik.latitude),
+        Akurasi_m: Number(titik.akurasi) || 0,
+        Waktu_Ambil: titik.waktu_ambil || ''
+    };
+}
+
+function ambilFiturEkspor(daftarSurat) {
+    const fitur = [];
+    daftarSurat.forEach((surat) => {
+        (surat.titik || []).forEach((titik, index) => {
+            const data = buatDataTitikEkspor(surat, titik, index);
+            if (koordinatValid(data.Longitude, data.Latitude)) {
+                fitur.push({ data, longitude: data.Longitude, latitude: data.Latitude });
+            }
+        });
+    });
+    return fitur;
+}
+
+function buatKontenKml(daftarSurat) {
+    const fitur = ambilFiturEkspor(daftarSurat);
+    const placemarks = fitur.map((item) => {
+        const values = Object.keys(item.data).map((key) =>
+            `<Data name="${escapeXml(key)}"><value>${escapeXml(item.data[key])}</value></Data>`
+        ).join('');
+        const name = `${item.data.Nama_Pemohon || 'Data tersimpan'} - Titik ${item.data.No_Titik}`;
+        return `<Placemark><name>${escapeXml(name)}</name><ExtendedData>${values}</ExtendedData>` +
+            `<Point><coordinates>${item.longitude},${item.latitude},0</coordinates></Point></Placemark>`;
+    }).join('');
+
+    return {
+        featureCount: fitur.length,
+        text: '<?xml version="1.0" encoding="UTF-8"?>' +
+            '<kml xmlns="http://www.opengis.net/kml/2.2"><Document>' +
+            `<name>Data Surat Permohonan</name>${placemarks}</Document></kml>`
+    };
+}
+
+const SHAPEFILE_FIELDS = [
+    { key: 'ID_Surat', name: 'ID_SURAT', type: 'C', width: 64 },
+    { key: 'Tanggal_Dibuat', name: 'TGL_BUAT', type: 'C', width: 30 },
+    { key: 'Nama_Pemohon', name: 'NAMA_PMHN', type: 'C', width: 120 },
+    { key: 'Pekerjaan', name: 'PEKERJAAN', type: 'C', width: 80 },
+    { key: 'No_HP', name: 'NO_HP', type: 'C', width: 32 },
+    { key: 'Alamat_KTP', name: 'ALAMAT_KTP', type: 'C', width: 200 },
+    { key: 'Keperluan', name: 'KEPERLUAN', type: 'C', width: 200 },
+    { key: 'Jalan_Dusun_Lahan', name: 'JLN_DUSUN', type: 'C', width: 120 },
+    { key: 'Desa_Kelurahan', name: 'DESA_KEL', type: 'C', width: 100 },
+    { key: 'Kecamatan', name: 'KECAMATAN', type: 'C', width: 100 },
+    { key: 'Kabupaten_Provinsi', name: 'KAB_PROV', type: 'C', width: 120 },
+    { key: 'TTD_ID', name: 'TTD_ID', type: 'C', width: 40 },
+    { key: 'No_Titik', name: 'NO_TITIK', type: 'N', width: 8, decimals: 0 },
+    { key: 'Longitude', name: 'LONGITUDE', type: 'N', width: 20, decimals: 8 },
+    { key: 'Latitude', name: 'LATITUDE', type: 'N', width: 20, decimals: 8 },
+    { key: 'Akurasi_m', name: 'AKURASI_M', type: 'N', width: 12, decimals: 2 },
+    { key: 'Waktu_Ambil', name: 'WKT_AMBIL', type: 'C', width: 30 }
+];
+
+function gabungByte(bagian) {
+    const panjang = bagian.reduce((total, item) => total + item.length, 0);
+    const hasil = new Uint8Array(panjang);
+    let offset = 0;
+    bagian.forEach((item) => {
+        hasil.set(item, offset);
+        offset += item.length;
+    });
+    return hasil;
+}
+
+function buatHeaderShape(panjangByte, bounds) {
+    const header = new Uint8Array(100);
+    const view = new DataView(header.buffer);
+    view.setInt32(0, 9994, false);
+    view.setInt32(24, panjangByte / 2, false);
+    view.setInt32(28, 1000, true);
+    view.setInt32(32, 1, true);
+    view.setFloat64(36, bounds.minX, true);
+    view.setFloat64(44, bounds.minY, true);
+    view.setFloat64(52, bounds.maxX, true);
+    view.setFloat64(60, bounds.maxY, true);
+    view.setFloat64(68, 0, true);
+    view.setFloat64(76, 0, true);
+    view.setFloat64(84, 0, true);
+    view.setFloat64(92, 0, true);
+    return header;
+}
+
+function buatFileShp(fitur) {
+    const longitudes = fitur.map((item) => item.longitude);
+    const latitudes = fitur.map((item) => item.latitude);
+    const bounds = {
+        minX: Math.min.apply(null, longitudes),
+        minY: Math.min.apply(null, latitudes),
+        maxX: Math.max.apply(null, longitudes),
+        maxY: Math.max.apply(null, latitudes)
+    };
+    const panjangShp = 100 + fitur.length * 28;
+    const shp = new Uint8Array(panjangShp);
+    shp.set(buatHeaderShape(panjangShp, bounds));
+    const shpView = new DataView(shp.buffer);
+    const shx = new Uint8Array(100 + fitur.length * 8);
+    shx.set(buatHeaderShape(shx.length, bounds));
+    const shxView = new DataView(shx.buffer);
+
+    fitur.forEach((item, index) => {
+        const shpOffset = 100 + index * 28;
+        shpView.setInt32(shpOffset, index + 1, false);
+        shpView.setInt32(shpOffset + 4, 10, false);
+        shpView.setInt32(shpOffset + 8, 1, true);
+        shpView.setFloat64(shpOffset + 12, item.longitude, true);
+        shpView.setFloat64(shpOffset + 20, item.latitude, true);
+
+        const shxOffset = 100 + index * 8;
+        shxView.setInt32(shxOffset, 50 + index * 14, false);
+        shxView.setInt32(shxOffset + 4, 10, false);
+    });
+
+    return { shp, shx };
+}
+
+function utf8Terbatas(teks, batasByte) {
+    const encoder = new TextEncoder();
+    let hasil = '';
+    let jumlahByte = 0;
+    for (const karakter of String(teks)) {
+        const ukuran = encoder.encode(karakter).length;
+        if (jumlahByte + ukuran > batasByte) break;
+        hasil += karakter;
+        jumlahByte += ukuran;
+    }
+    return encoder.encode(hasil);
+}
+
+function buatFileDbf(fitur) {
+    const encoder = new TextEncoder();
+    const headerLength = 32 + SHAPEFILE_FIELDS.length * 32 + 1;
+    const recordLength = 1 + SHAPEFILE_FIELDS.reduce((sum, field) => sum + field.width, 0);
+    const dbf = new Uint8Array(headerLength + fitur.length * recordLength + 1);
+    const view = new DataView(dbf.buffer);
+    const now = new Date();
+    dbf[0] = 0x03;
+    dbf[1] = now.getFullYear() - 1900;
+    dbf[2] = now.getMonth() + 1;
+    dbf[3] = now.getDate();
+    view.setUint32(4, fitur.length, true);
+    view.setUint16(8, headerLength, true);
+    view.setUint16(10, recordLength, true);
+    dbf[29] = 0x57;
+
+    let fieldOffset = 32;
+    SHAPEFILE_FIELDS.forEach((field) => {
+        dbf.set(encoder.encode(field.name).slice(0, 10), fieldOffset);
+        dbf[fieldOffset + 11] = field.type.charCodeAt(0);
+        dbf[fieldOffset + 16] = field.width;
+        dbf[fieldOffset + 17] = field.decimals || 0;
+        fieldOffset += 32;
+    });
+    dbf[fieldOffset] = 0x0d;
+
+    fitur.forEach((item, rowIndex) => {
+        let offset = headerLength + rowIndex * recordLength;
+        dbf[offset++] = 0x20;
+        SHAPEFILE_FIELDS.forEach((field) => {
+            const value = item.data[field.key];
+            let bytes;
+            if (field.type === 'N') {
+                const number = Number(value);
+                const numeric = Number.isFinite(number)
+                    ? number.toFixed(field.decimals || 0)
+                    : '';
+                bytes = encoder.encode(numeric).slice(-field.width);
+                const cell = new Uint8Array(field.width);
+                cell.fill(0x20);
+                cell.set(bytes, field.width - bytes.length);
+                bytes = cell;
+            } else {
+                bytes = utf8Terbatas(value || '', field.width);
+                const cell = new Uint8Array(field.width);
+                cell.fill(0x20);
+                cell.set(bytes);
+                bytes = cell;
+            }
+            dbf.set(bytes, offset);
+            offset += field.width;
+        });
+    });
+    dbf[dbf.length - 1] = 0x1a;
+    return dbf;
+}
+
+function buatTabelCrc32() {
+    const tabel = new Uint32Array(256);
+    for (let n = 0; n < 256; n++) {
+        let c = n;
+        for (let k = 0; k < 8; k++) {
+            c = (c & 1) ? (0xedb88320 ^ (c >>> 1)) : (c >>> 1);
+        }
+        tabel[n] = c >>> 0;
+    }
+    return tabel;
+}
+
+function hitungCrc32(data) {
+    const tabel = buatTabelCrc32();
+    let crc = 0xffffffff;
+    for (let i = 0; i < data.length; i++) {
+        crc = tabel[(crc ^ data[i]) & 0xff] ^ (crc >>> 8);
+    }
+    return (crc ^ 0xffffffff) >>> 0;
+}
+
+function buatZipTanpaKompresi(files) {
+    const encoder = new TextEncoder();
+    const lokal = [];
+    const pusat = [];
+    let offset = 0;
+
+    files.forEach((file) => {
+        const nama = encoder.encode(file.name);
+        const data = file.data;
+        const crc = hitungCrc32(data);
+        const header = new Uint8Array(30 + nama.length);
+        const view = new DataView(header.buffer);
+        view.setUint32(0, 0x04034b50, true);
+        view.setUint16(4, 20, true);
+        view.setUint16(6, 0x0800, true);
+        view.setUint16(8, 0, true);
+        view.setUint32(14, crc, true);
+        view.setUint32(18, data.length, true);
+        view.setUint32(22, data.length, true);
+        view.setUint16(26, nama.length, true);
+        header.set(nama, 30);
+        lokal.push(header, data);
+
+        const central = new Uint8Array(46 + nama.length);
+        const centralView = new DataView(central.buffer);
+        centralView.setUint32(0, 0x02014b50, true);
+        centralView.setUint16(4, 20, true);
+        centralView.setUint16(6, 20, true);
+        centralView.setUint16(8, 0x0800, true);
+        centralView.setUint16(10, 0, true);
+        centralView.setUint32(16, crc, true);
+        centralView.setUint32(20, data.length, true);
+        centralView.setUint32(24, data.length, true);
+        centralView.setUint16(28, nama.length, true);
+        centralView.setUint32(42, offset, true);
+        central.set(nama, 46);
+        pusat.push(central);
+        offset += header.length + data.length;
+    });
+
+    const pusatBytes = gabungByte(pusat);
+    const akhir = new Uint8Array(22);
+    const akhirView = new DataView(akhir.buffer);
+    akhirView.setUint32(0, 0x06054b50, true);
+    akhirView.setUint16(8, files.length, true);
+    akhirView.setUint16(10, files.length, true);
+    akhirView.setUint32(12, pusatBytes.length, true);
+    akhirView.setUint32(16, offset, true);
+    return gabungByte(lokal.concat([pusatBytes, akhir]));
+}
+
+function buatShapefileZip(daftarSurat) {
+    const fitur = ambilFiturEkspor(daftarSurat);
+    if (fitur.length === 0) {
+        return Promise.reject(new Error('Data terpilih tidak memiliki titik koordinat untuk diekspor.'));
+    }
+
+    const shapes = buatFileShp(fitur);
+    const projection = new TextEncoder().encode(
+        'GEOGCS["GCS_WGS_1984",DATUM["D_WGS_1984",SPHEROID["WGS_1984",6378137,298.257223563]],' +
+        'PRIMEM["Greenwich",0],UNIT["Degree",0.0174532925199433]]'
+    );
+    const files = [
+        { name: 'data.shp', data: shapes.shp },
+        { name: 'data.shx', data: shapes.shx },
+        { name: 'data.dbf', data: buatFileDbf(fitur) },
+        { name: 'data.prj', data: projection },
+        { name: 'data.cpg', data: new TextEncoder().encode('UTF-8') }
+    ];
+    return Promise.resolve(new Blob([buatZipTanpaKompresi(files)], { type: 'application/zip' }));
+}
+
 /**
  * Unduh string sebagai file.
  */
 function unduhFile(konten, namaFile, mimeType) {
+    let url = '';
+    let anchor = null;
     try {
-        const blob = new Blob([konten], { type: mimeType + ';charset=utf-8' });
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = namaFile;
-        document.body.appendChild(a);
-        a.click();
-        document.body.removeChild(a);
-        URL.revokeObjectURL(url);
+        const blob = konten instanceof Blob
+            ? konten
+            : new Blob([konten], { type: mimeType + ';charset=utf-8' });
+        url = URL.createObjectURL(blob);
+        anchor = document.createElement('a');
+        anchor.href = url;
+        anchor.download = namaFile;
+        document.body.appendChild(anchor);
+        anchor.click();
     } catch (err) {
-        showToast('Gagal mengunduh file: ' + err.message);
+        throw new Error('Gagal mengunduh file: ' + err.message);
+    } finally {
+        if (anchor && anchor.parentNode) anchor.parentNode.removeChild(anchor);
+        if (url) URL.revokeObjectURL(url);
     }
 }
 /* ============================================================
-   IMPORT XLS — dari file ke IndexedDB
+   IMPORT DATA TERSIMPAN — XLS, KML, SHAPEFILE
    ============================================================ */
 
 /**
- * Dipanggil dari tombol "📥 Import XLS" di popup.
+ * Dipanggil dari tombol import pada popup data tersimpan.
  * Buka dialog pilih file.
  */
-function picuImportXls() {
-    const input = document.getElementById('file-input-xls');
+function picuImportData() {
+    const input = document.getElementById('file-input-import-data');
     if (input) input.click();
 }
 
+function picuImportXls() {
+    picuImportData();
+}
+
 /**
- * Dipanggil saat user memilih file XLS.
- * Baca file sebagai teks → parse → group → simpan.
+ * Impor XLS, KML, atau shapefile terkompresi ZIP.
  */
-function bacaFileXls(event) {
+function bacaFileDataTersimpan(event) {
     const file = event.target.files[0];
     if (!file) return;
 
     const reader = new FileReader();
+    const ekstensi = file.name.split('.').pop().toLowerCase();
 
-    reader.onload = function (e) {
+    reader.onload = async function (e) {
         try {
-            const html = e.target.result;
-            const baris = parseXlsKeBaris(html);
-
-            if (baris.length === 0) {
-                showToast('File tidak berisi data yang bisa dibaca.');
-                return;
+            let hasil;
+            if (ekstensi === 'xls') {
+                const baris = parseXlsKeBaris(e.target.result);
+                hasil = groupBarisKeSurat(baris);
+            } else if (ekstensi === 'kml') {
+                const fitur = parseKmlFitur(e.target.result);
+                hasil = await groupFiturKeSurat(fitur, file.name);
+            } else if (ekstensi === 'zip') {
+                const fitur = await parseZipShapefile(e.target.result);
+                hasil = await groupFiturKeSurat(fitur, file.name);
+            } else if (ekstensi === 'xlsx') {
+                throw new Error('Format XLSX belum didukung. Simpan file sebagai XLS lalu coba lagi.');
+            } else {
+                throw new Error('Pilih file XLS, KML, atau ZIP shapefile.');
             }
 
-            const hasil = groupBarisKeSurat(baris);
-
-            if (hasil.surat.length === 0) {
-                showToast('Tidak ada data valid yang bisa diimpor.');
+            if (!hasil || !hasil.surat || hasil.surat.length === 0) {
+                showToast('File tidak berisi data yang bisa dibaca.');
                 return;
             }
 
             simpanHasilImport(hasil);
         } catch (err) {
-            console.error('Gagal parse XLS:', err);
-            showToast('Format file XLS tidak sesuai: ' + err.message);
+            console.error('Gagal mengimpor data tersimpan:', err);
+            showToast('Gagal mengimpor file: ' + err.message);
+        } finally {
+            event.target.value = '';
         }
-
-        event.target.value = '';
     };
 
     reader.onerror = function () {
@@ -2833,7 +3237,323 @@ function bacaFileXls(event) {
         event.target.value = '';
     };
 
-    reader.readAsText(file);
+    if (ekstensi === 'zip') reader.readAsArrayBuffer(file);
+    else reader.readAsText(file);
+}
+
+function bacaFileXls(event) {
+    bacaFileDataTersimpan(event);
+}
+
+function parseKmlFitur(kml) {
+    const doc = new DOMParser().parseFromString(kml, 'application/xml');
+    if (doc.getElementsByTagName('parsererror').length > 0) {
+        throw new Error('Dokumen KML tidak valid.');
+    }
+
+    const placemarks = Array.from(doc.getElementsByTagNameNS('*', 'Placemark'));
+    const fitur = [];
+    placemarks.forEach((placemark) => {
+        const properties = {};
+        const name = placemark.getElementsByTagNameNS('*', 'name')[0];
+        if (name) properties.Nama_Pemohon = (name.textContent || '').trim();
+
+        Array.from(placemark.getElementsByTagNameNS('*', 'Data')).forEach((data) => {
+            const key = data.getAttribute('name');
+            const value = data.getElementsByTagNameNS('*', 'value')[0];
+            if (key && value) properties[key] = (value.textContent || '').trim();
+        });
+        Array.from(placemark.getElementsByTagNameNS('*', 'SimpleData')).forEach((data) => {
+            const key = data.getAttribute('name');
+            if (key) properties[key] = (data.textContent || '').trim();
+        });
+
+        Array.from(placemark.getElementsByTagNameNS('*', 'Point')).forEach((point) => {
+            const coordinates = point.getElementsByTagNameNS('*', 'coordinates')[0];
+            if (!coordinates) return;
+            (coordinates.textContent || '').trim().split(/\s+/).forEach((coordinate) => {
+                const values = coordinate.split(',');
+                if (values.length < 2 || values[0] === '' || values[1] === '') return;
+                const longitude = Number(values[0]);
+                const latitude = Number(values[1]);
+                if (koordinatValid(longitude, latitude)) {
+                    fitur.push({ longitude, latitude, properties });
+                }
+            });
+        });
+    });
+
+    if (fitur.length === 0) throw new Error('Tidak ditemukan fitur titik berkoordinat di KML.');
+    return fitur;
+}
+
+function byteView(bytes) {
+    return new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+}
+
+async function dekompresiZip(bytes, method) {
+    if (method === 0) return bytes;
+    if (method !== 8) throw new Error(`Metode kompresi ZIP ${method} tidak didukung.`);
+    if (typeof DecompressionStream === 'undefined') {
+        throw new Error('Browser ini tidak mendukung ZIP terkompresi. Coba ZIP tanpa kompresi.');
+    }
+    const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+    return new Uint8Array(await new Response(stream).arrayBuffer());
+}
+
+async function bacaArsipZip(buffer) {
+    const bytes = new Uint8Array(buffer);
+    const view = byteView(bytes);
+    let eocd = -1;
+    const awalCari = Math.max(0, bytes.length - 65557);
+    for (let offset = bytes.length - 22; offset >= awalCari; offset--) {
+        if (view.getUint32(offset, true) === 0x06054b50) {
+            eocd = offset;
+            break;
+        }
+    }
+    if (eocd < 0) throw new Error('Struktur ZIP tidak valid.');
+
+    const jumlah = view.getUint16(eocd + 10, true);
+    let offset = view.getUint32(eocd + 16, true);
+    const decoder = new TextDecoder();
+    const files = new Map();
+    for (let i = 0; i < jumlah; i++) {
+        if (view.getUint32(offset, true) !== 0x02014b50) {
+            throw new Error('Daftar isi ZIP tidak valid.');
+        }
+        const flags = view.getUint16(offset + 8, true);
+        if (flags & 1) throw new Error('ZIP terenkripsi tidak dapat diimpor.');
+        const method = view.getUint16(offset + 10, true);
+        const compressedSize = view.getUint32(offset + 20, true);
+        const expectedSize = view.getUint32(offset + 24, true);
+        const expectedCrc = view.getUint32(offset + 16, true);
+        const nameLength = view.getUint16(offset + 28, true);
+        const extraLength = view.getUint16(offset + 30, true);
+        const commentLength = view.getUint16(offset + 32, true);
+        const localOffset = view.getUint32(offset + 42, true);
+        const name = decoder.decode(bytes.slice(offset + 46, offset + 46 + nameLength));
+        offset += 46 + nameLength + extraLength + commentLength;
+        if (name.endsWith('/')) continue;
+
+        if (view.getUint32(localOffset, true) !== 0x04034b50) {
+            throw new Error(`Header ZIP untuk ${name} tidak valid.`);
+        }
+        const localNameLength = view.getUint16(localOffset + 26, true);
+        const localExtraLength = view.getUint16(localOffset + 28, true);
+        const dataStart = localOffset + 30 + localNameLength + localExtraLength;
+        const compressed = bytes.slice(dataStart, dataStart + compressedSize);
+        const content = await dekompresiZip(compressed, method);
+        if (content.length !== expectedSize || hitungCrc32(content) !== expectedCrc) {
+            throw new Error(`Isi ZIP ${name} rusak atau tidak lengkap.`);
+        }
+        files.set(name.toLowerCase(), content);
+    }
+    return files;
+}
+
+function parseDbf(bytes, cpg) {
+    if (bytes.length < 33) throw new Error('File DBF tidak valid.');
+    const view = byteView(bytes);
+    const recordCount = view.getUint32(4, true);
+    const headerLength = view.getUint16(8, true);
+    const recordLength = view.getUint16(10, true);
+    const fields = [];
+    let offset = 32;
+    while (offset < headerLength && bytes[offset] !== 0x0d) {
+        const fieldName = new TextDecoder().decode(bytes.slice(offset, offset + 11))
+            .replace(/\0.*$/, '').trim();
+        fields.push({
+            name: fieldName,
+            type: String.fromCharCode(bytes[offset + 11]),
+            width: bytes[offset + 16],
+            decimals: bytes[offset + 17]
+        });
+        offset += 32;
+    }
+
+    let encoding = 'utf-8';
+    const cpgText = cpg ? new TextDecoder().decode(cpg).trim() : '';
+    if (/^(1252|ANSI 1252)$/i.test(cpgText)) encoding = 'windows-1252';
+    else if (/^(ISO-8859-1|LATIN1)$/i.test(cpgText)) encoding = 'iso-8859-1';
+    const decoder = new TextDecoder(encoding);
+    const records = [];
+    for (let row = 0; row < recordCount; row++) {
+        const rowStart = headerLength + row * recordLength;
+        if (rowStart + recordLength > bytes.length) break;
+        if (bytes[rowStart] === 0x2a) {
+            records.push(null);
+            continue;
+        }
+        let cellOffset = rowStart + 1;
+        const record = {};
+        fields.forEach((field) => {
+            const value = decoder.decode(bytes.slice(cellOffset, cellOffset + field.width)).trim();
+            record[field.name] = field.type === 'N' || field.type === 'F'
+                ? (value === '' ? '' : Number(value))
+                : value;
+            cellOffset += field.width;
+        });
+        records.push(record);
+    }
+    return records;
+}
+
+function parseShpTitik(bytes) {
+    if (bytes.length < 100) throw new Error('File SHP tidak valid.');
+    const view = byteView(bytes);
+    if (view.getInt32(0, false) !== 9994) throw new Error('Header SHP tidak valid.');
+    const headerType = view.getInt32(32, true);
+    if (![1, 11, 21].includes(headerType)) {
+        throw new Error('Shapefile harus berisi geometri titik (Point).');
+    }
+
+    const fitur = [];
+    let offset = 100;
+    while (offset + 8 <= bytes.length) {
+        const contentLength = view.getInt32(offset + 4, false) * 2;
+        const contentStart = offset + 8;
+        if (contentLength < 4 || contentStart + contentLength > bytes.length) {
+            throw new Error('Data geometri SHP terpotong atau tidak valid.');
+        }
+        const shapeType = view.getInt32(contentStart, true);
+        if (shapeType === 0) {
+            fitur.push(null);
+        } else if ([1, 11, 21].includes(shapeType) && contentLength >= 20) {
+            const longitude = view.getFloat64(contentStart + 4, true);
+            const latitude = view.getFloat64(contentStart + 12, true);
+            fitur.push(koordinatValid(longitude, latitude) ? { longitude, latitude } : null);
+        } else {
+            throw new Error('Shapefile harus berisi geometri titik (Point).');
+        }
+        offset = contentStart + contentLength;
+    }
+    return fitur;
+}
+
+async function parseZipShapefile(buffer) {
+    const files = await bacaArsipZip(buffer);
+    const shpPath = Array.from(files.keys()).find((name) => name.endsWith('.shp'));
+    if (!shpPath) throw new Error('ZIP tidak berisi file SHP.');
+    const base = shpPath.slice(0, -4);
+    const shp = files.get(shpPath);
+    const dbf = files.get(`${base}.dbf`);
+    const prj = files.get(`${base}.prj`);
+    const cpg = files.get(`${base}.cpg`);
+    if (!dbf) throw new Error('File DBF tidak ditemukan di dalam ZIP shapefile.');
+    if (!prj) throw new Error('File PRJ tidak ditemukan; proyeksi harus WGS84.');
+    const projection = new TextDecoder().decode(prj).toUpperCase();
+    const isGeographic = /^(GEOGCS|GEOGCRS|GEODCRS)\s*\[/.test(projection.trim());
+    const isWgs84 = projection.includes('WGS_1984') || projection.includes('WGS 84');
+    if (!isGeographic || !isWgs84) {
+        throw new Error('Shapefile harus memakai proyeksi geografis WGS84 (EPSG:4326).');
+    }
+
+    const geometri = parseShpTitik(shp);
+    const atribut = parseDbf(dbf, cpg);
+    return geometri.reduce((hasil, titik, index) => {
+        if (titik && atribut[index]) {
+            hasil.push(Object.assign(titik, { properties: atribut[index] }));
+        }
+        return hasil;
+    }, []);
+}
+
+function normalisasiNamaKolom(nama) {
+    return String(nama || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+}
+
+function ambilPropertiFitur(properties, aliases) {
+    const entries = Object.keys(properties || {}).map((key) => [normalisasiNamaKolom(key), properties[key]]);
+    for (const alias of aliases) {
+        const normalized = normalisasiNamaKolom(alias);
+        const match = entries.find((entry) => entry[0] === normalized);
+        if (match && match[1] !== '' && match[1] != null) return match[1];
+    }
+    return '';
+}
+
+function groupFiturKeSurat(fitur, namaFile) {
+    if (!fitur.length) return Promise.resolve({ surat: [], dilewati: 0 });
+    const fields = {
+        id: ['ID_Surat', 'ID_SURAT'],
+        tanggal: ['Tanggal_Dibuat', 'TGL_BUAT'],
+        nama: ['Nama_Pemohon', 'NAMA_PMHN', 'NAME'],
+        pekerjaan: ['Pekerjaan'],
+        noHp: ['No_HP', 'NO_HP'],
+        alamat: ['Alamat_KTP'],
+        keperluan: ['Keperluan'],
+        jalan: ['Jalan_Dusun_Lahan', 'JLN_DUSUN'],
+        desa: ['Desa_Kelurahan', 'DESA_KEL'],
+        kecamatan: ['Kecamatan'],
+        kabupaten: ['Kabupaten_Provinsi', 'KAB_PROV'],
+        nomor: ['No_Titik', 'NO_TITIK'],
+        akurasi: ['Akurasi_m', 'AKURASI_M'],
+        waktu: ['Waktu_Ambil', 'WKT_AMBIL']
+    };
+    const fallbackName = namaFile.replace(/\.[^.]+$/, '') || 'Impor data';
+    const groups = new Map();
+    fitur.forEach((item) => {
+        const properties = item.properties || {};
+        const id = String(ambilPropertiFitur(properties, fields.id) || '').trim();
+        const key = id ? `id:${id}` : 'file:no-id';
+        if (!groups.has(key)) {
+            groups.set(key, {
+                id_surat: id,
+                tanggal_dibuat: String(ambilPropertiFitur(properties, fields.tanggal) || ''),
+                nama_pemohon: String(ambilPropertiFitur(properties, fields.nama) || fallbackName),
+                pekerjaan: String(ambilPropertiFitur(properties, fields.pekerjaan) || ''),
+                no_hp: String(ambilPropertiFitur(properties, fields.noHp) || ''),
+                alamat_ktp: String(ambilPropertiFitur(properties, fields.alamat) || ''),
+                keperluan: String(ambilPropertiFitur(properties, fields.keperluan) || ''),
+                jalan_dusun: String(ambilPropertiFitur(properties, fields.jalan) || ''),
+                desa: String(ambilPropertiFitur(properties, fields.desa) || ''),
+                kecamatan: String(ambilPropertiFitur(properties, fields.kecamatan) || ''),
+                kabupaten: String(ambilPropertiFitur(properties, fields.kabupaten) || ''),
+                ttd_id: '',
+                titik: []
+            });
+        }
+        const surat = groups.get(key);
+        const nomor = Number(ambilPropertiFitur(properties, fields.nomor));
+        const akurasi = Number(ambilPropertiFitur(properties, fields.akurasi));
+        surat.titik.push({
+            no_titik: Number.isFinite(nomor) && nomor > 0 ? nomor : surat.titik.length + 1,
+            longitude: item.longitude,
+            latitude: item.latitude,
+            akurasi: Number.isFinite(akurasi) ? akurasi : 0,
+            waktu_ambil: String(ambilPropertiFitur(properties, fields.waktu) || '')
+        });
+    });
+
+    return dbAmbilSemuaSurat().then((existing) => {
+        const usedIds = new Set(existing.map((surat) => surat.id_surat));
+        let index = 1;
+        const now = new Date();
+        const prefix = 'SRT-' + now.getFullYear() +
+            String(now.getMonth() + 1).padStart(2, '0') +
+            String(now.getDate()).padStart(2, '0') + '-';
+        existing.forEach((surat) => {
+            if (surat.id_surat && surat.id_surat.indexOf(prefix) === 0) {
+                const number = parseInt(surat.id_surat.slice(prefix.length), 10);
+                if (Number.isFinite(number)) index = Math.max(index, number + 1);
+            }
+        });
+        const surat = Array.from(groups.values());
+        surat.forEach((item) => {
+            if (item.id_surat) {
+                usedIds.add(item.id_surat);
+                return;
+            }
+            let id;
+            do {
+                id = prefix + String(index++).padStart(3, '0');
+            } while (usedIds.has(id));
+            item.id_surat = id;
+            usedIds.add(id);
+        });
+        return { surat, dilewati: 0 };
+    });
 }
 
 /**
@@ -2961,6 +3681,9 @@ function simpanHasilImport(hasil) {
     surat.forEach((s) => {
         rantai = rantai.then(() => {
             return dbAmbilSurat(s.id_surat).then((lama) => {
+                if (lama && lama.ttd_id && !s.ttd_id) {
+                    s.ttd_id = lama.ttd_id;
+                }
                 // Kalau sudah ada, hapus TTD lamanya (kalau ada dan beda)
                 if (lama && lama.ttd_id && lama.ttd_id !== s.ttd_id) {
                     return dbHapusTtd(lama.ttd_id).then(() => {

@@ -48,6 +48,13 @@
    - Klik **👁️ LIHAT** untuk preview PDF di tab baru
    - Klik **🖨️ CETAK** untuk menyimpan file PDF
 
+### Ekspor & Impor Data Tersimpan
+
+- Pilih satu atau beberapa surat pada menu **Data Tersimpan**, lalu pilih format **TXT**, **XLS**, **KML**, atau **SHP (ZIP)** sebelum mengekspor.
+- KML dan shapefile berisi titik beserta atribut surat; surat tanpa titik tidak menghasilkan fitur spasial. Gambar tanda tangan tidak disertakan.
+- Impor menerima file XLS, KML, dan ZIP shapefile. Fitur KML/SHP dikelompokkan berdasarkan `ID_Surat`; jika ID tidak ada, fitur dalam satu file menjadi satu surat.
+- Impor shapefile memerlukan geometri titik dengan proyeksi **WGS84 (EPSG:4326)**. Pilih ZIP yang menyertakan SHP, SHX, DBF, dan PRJ.
+
 ### Tips Penggunaan
 - ✅ Gunakan **Enhance** pada tanda tangan untuk hasil seperti scan
 - ✅ Gunakan **Crop** untuk memotong area kosong di sekitar tanda tangan

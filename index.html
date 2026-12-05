@@ -572,6 +572,12 @@
                 Pilih Semua
             </label>
             <div style="display: flex; gap: 8px;">
+                <select id="export-format" aria-label="Format ekspor" style="padding: 6px 8px; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 13px;">
+                    <option value="txt">TXT</option>
+                    <option value="xls">XLS</option>
+                    <option value="kml">KML</option>
+                    <option value="shp">SHP (ZIP)</option>
+                </select>
                 <button onclick="exportDataTerpilih()" style="padding: 6px 12px; background: #1d6ed8; color: white; border: none; border-radius: 6px; font-size: 13px; cursor: pointer;">⬇️ Export</button>
                 <button onclick="hapusDataTerpilih()" style="padding: 6px 12px; background: #dc2626; color: white; border: none; border-radius: 6px; font-size: 13px; cursor: pointer;">🗑️ Hapus</button>
             </div>
@@ -591,12 +597,12 @@
 
         <!-- Footer -->
         <div style="display: flex; justify-content: space-between; align-items: center; padding: 12px 16px; border-top: 1px solid #e2e8f0; background: #f8fafc; gap: 8px;">
-            <button onclick="picuImportXls()" style="padding: 8px 14px; background: #059669; color: white; border: none; border-radius: 6px; font-size: 13px; cursor: pointer;">📥 Import XLS</button>
+            <button onclick="picuImportData()" title="SHP harus dipilih sebagai file ZIP yang berisi SHP, SHX, DBF, dan PRJ" style="padding: 8px 14px; background: #059669; color: white; border: none; border-radius: 6px; font-size: 13px; cursor: pointer;">📥 Import XLS/KML/SHP</button>
             <button onclick="hapusSemuaData()" style="padding: 8px 14px; background: transparent; color: #dc2626; border: 1px solid #fecaca; border-radius: 6px; font-size: 13px; cursor: pointer;">Hapus Semua</button>
         </div>
     </div>
 </div>
-   <input type="file" id="file-input-xls" accept=".xls,.xlsx" style="display:none;" onchange="bacaFileXls(event)">    
+   <input type="file" id="file-input-import-data" accept=".xls,.kml,.zip" style="display:none;" onchange="bacaFileDataTersimpan(event)">
 <div id="toast-container"></div>
     
     <script src="js/app.js" defer></script>
