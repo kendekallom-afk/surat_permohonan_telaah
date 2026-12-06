@@ -55,6 +55,13 @@
             { kec: "Tommo", tipe: "Desa", nama: "Tamemongga" }, { kec: "Tommo", tipe: "Desa", nama: "Tommo" }
         ];
 
+        // Lookup O(1) tanpa toLowerCase berulang. Entri pertama menang (sama seperti find()).
+        const wilayahPerNama = new Map();
+        databaseWilayah.forEach((item) => {
+            const key = item.nama.toLowerCase();
+            if (!wilayahPerNama.has(key)) wilayahPerNama.set(key, item);
+        });
+
         // ============================================
         // VARIABEL GLOBAL
         // ============================================
@@ -62,6 +69,8 @@
         let daftarTitik = [];
         let mapInstance = null, currentMarker = null, savedPointsLayer = null, savedRecordLayer = null, mapHasCentered = false;
         let currentHeading = null, compassStarted = false;
+        let lampiranTerender = [], namaLampiranTerender = null;   // cache render lampiran WYSIWYG
+        let editorImg = null, editorImgSrc = null, cropFrame = null; // cache gambar editor crop
         let matchedTipe = null;
         let ttdData = null;
         let ttdAktifId = '';
@@ -85,11 +94,6 @@
         // ============================================
         // FUNGSI UTILITY
         // ============================================
-        function showToast(msg) {
-            document.getElementById('custom-alert-msg').innerText = msg;
-            document.getElementById('custom-alert-modal').style.display = 'flex';
-        }
-
         function showConfirm(msg, onYes) {
             const modal = document.getElementById('custom-confirm-modal');
             document.getElementById('custom-confirm-msg').innerText = msg;
@@ -205,7 +209,7 @@
             const kecInput = document.getElementById("lahan-kec");
 
             if (!inputVal) { kecInput.value = ""; matchedTipe = null; return; }
-            const found = databaseWilayah.find(item => item.nama.toLowerCase() === inputVal);
+            const found = wilayahPerNama.get(inputVal);
 
             if (found) {
                 kecInput.value = found.kec;
@@ -264,7 +268,7 @@
             const latBaru = pos.coords.latitude.toFixed(6);
             const lngBaru = pos.coords.longitude.toFixed(6);
             const accBaru = Math.round(pos.coords.accuracy);
-            // Hemat baterai: tidak ada perubahan -> tidak perlu menulis DOM lagi
+            // Hemat baterai: posisi & akurasi sama -> tidak perlu menulis DOM lagi
             if (latBaru === currentLat && lngBaru === currentLng && accBaru === currentAcc) return;
             currentLat = latBaru;
             currentLng = lngBaru;
@@ -391,6 +395,10 @@
         function renderSuratWysiwyg() {
             const paper = document.getElementById('wysiwyg-paper');
             if (!paper) return;
+            // Hemat baterai: jangan render ulang (termasuk decode semua foto) saat tampilan tidak terlihat;
+            // tampilkanView('wysiwyg') selalu memanggil fungsi ini lagi saat dibuka.
+            const wysiwygTampil = document.getElementById('wysiwyg-view');
+            if (wysiwygTampil && wysiwygTampil.classList.contains('view-hidden')) return;
 
             const fieldLabels = {
                 'pemohon-nama': 'nama',
@@ -492,6 +500,13 @@
             }
 
             const attachmentPages = document.getElementById('wysiwyg-attachment-pages');
+            const namaLampiran = document.getElementById('pemohon-nama').value.trim();
+            const lampiranSama = namaLampiran === namaLampiranTerender &&
+                lampiranTerender.length === daftarFoto.length &&
+                daftarFoto.every((foto, i) => foto === lampiranTerender[i]);
+            if (lampiranSama) return; // foto & nama tidak berubah -> jangan bangun ulang <img> besar
+            lampiranTerender = daftarFoto.slice();
+            namaLampiranTerender = namaLampiran;
             attachmentPages.replaceChildren();
             daftarFoto.forEach((foto, index) => {
                 const page = document.createElement('article');
@@ -611,7 +626,7 @@
                 '<a href="https://leafletjs.com" title="A JavaScript library for interactive maps">Leaflet</a>'
             );
             // Hemat baterai: throttle ~10x/detik saat geser/zoom, hitung final di moveend
-            let crosshairTerakhir = 0;
+            let crosshairTerakhir = -Infinity;
             mapInstance.on('move', () => {
                 const sekarang = performance.now();
                 if (sekarang - crosshairTerakhir < 100) return;
@@ -721,7 +736,7 @@
             puck.setAttribute('aria-label', `Arah kompas ${Math.round(currentHeading)} derajat`);
         }
 
-        let kompasUpdateTerakhir = 0;
+        let kompasUpdateTerakhir = -Infinity;
         function tanganiArahPerangkat(event) {
             let heading = Number.isFinite(event.webkitCompassHeading)
                 ? event.webkitCompassHeading
@@ -864,13 +879,7 @@
                 if (!namaData) return showToast('Nama wajib diisi.');
 
                 const waktuAmbil = new Date();
-                const titik = daftarTitik.map((item, index) => ({
-                    no_titik: index + 1,
-                    longitude: Number(item.lng),
-                    latitude: Number(item.lat),
-                    akurasi: Number(item.acc) || 0,
-                    waktu_ambil: gabungTanggalJam(item.waktu)
-                }));
+                const titik = ubahTitikKeSkema();
 
                 buatIdSurat().then((idSurat) => {
                     const recordSurat = {
@@ -1027,12 +1036,14 @@
         return false;
     }
 
+    const sekarangTitik = new Date();
     const titik = {
         nama: nama || `Titik ${nomorTitikBerikutnya()}`,
         lat: Number(lat).toFixed(6),
         lng: Number(lng).toFixed(6),
         acc: acc,
-        waktu: new Date().toLocaleTimeString()
+        waktu: jamDariDate(sekarangTitik),
+        waktuIso: waktuLokalIso(sekarangTitik)
     };
 
     daftarTitik.push(titik);
@@ -1065,16 +1076,19 @@
             }
 
             const parts = koordinatBaru.split(",");
-            const lngBaru = parts[0].trim();
-            const latBaru = parts[1].trim();
+            const lngTeks = (parts[0] || "").trim();
+            const latTeks = (parts[1] || "").trim();
+            const lngBaru = Number(lngTeks);
+            const latBaru = Number(latTeks);
 
-            if (isNaN(lngBaru) || isNaN(latBaru)) {
-                return showToast("Angka Longitude atau Latitude tidak valid!");
+            // isNaN("") === false, jadi kolom kosong harus dicek terpisah; cek juga rentang
+            if (lngTeks === "" || latTeks === "" || !koordinatValid(lngBaru, latBaru)) {
+                return showToast("Longitude/Latitude tidak valid!\nLongitude -180 s.d. 180, Latitude -90 s.d. 90.");
             }
 
             daftarTitik[index].nama = namaBaru.replace(/,/g, " ");
-            daftarTitik[index].lng = lngBaru;
-            daftarTitik[index].lat = latBaru;
+            daftarTitik[index].lng = lngBaru.toFixed(6);
+            daftarTitik[index].lat = latBaru.toFixed(6);
 
             autoSaveData();  // ✅ Simpan ke localStorage
             updateTampilanLog();  // ✅ Gunakan nama fungsi yang benar
@@ -1109,7 +1123,7 @@
             daftarTitik.forEach((t, i) => {
                 html += `
                 <div class="log-item">
-                    <span><b>${i + 1}. ${t.nama}</b>: ${t.lng}, ${t.lat} (${t.acc}m)</span>
+                    <span><b>${i + 1}. ${escapeHtml(t.nama)}</b>: ${escapeHtml(t.lng)}, ${escapeHtml(t.lat)} (${escapeHtml(t.acc)}m)</span>
                     <div style="display:flex; gap:10px; align-items:center;">
                         <button onclick="editTitikSatu(${i}, true)" style="border:none; background:none; cursor:pointer; font-size:16px; padding:0;" title="Edit Titik">📝</button>
                         <button onclick="hapusTitikSatu(${i}, true)" style="border:none; background:none; cursor:pointer; color:#ef4444; font-size:16px; font-weight:bold; padding:0;" title="Hapus Titik">✕</button>
@@ -1133,7 +1147,7 @@
     showConfirm("Yakin ingin menghapus semua titik?", function() {
         if (tetapDiPeta) tandaiDataTersimpanDihapus();
         daftarTitik = [];
-        localStorage.removeItem('daftarTitik');
+        hapusSimpananTitik();
         updateTampilanLog();
 
         if (!tetapDiPeta) {
@@ -1254,9 +1268,8 @@
                 return;
             }
 
-            const dataUrl = canvas.toDataURL('image/png');
-            const img = new Image();
-            img.onload = function() {
+            const img = canvas; // gambar langsung dari kanvas (tanpa encode PNG lalu decode ulang)
+            {
                 const compressedCanvas = document.createElement('canvas');
                 const maxWidth = 400, maxHeight = 150;
                 let width = img.width, height = img.height;
@@ -1281,8 +1294,7 @@
                 tampilkanPreviewTtd();
                 tutupModalTtd();
                 showToast('✅ Tanda tangan berhasil disimpan!');
-            };
-            img.src = dataUrl;
+            }
         }
 
         function ambilFotoTtdDariKamera() {
@@ -1324,6 +1336,21 @@
             document.getElementById('modal-editor-ttd').style.display = 'none';
             fotoAsli = null;
             fotoSementara = null;
+            editorImg = null;      // lepas gambar ter-decode dari memori
+            editorImgSrc = null;
+        }
+
+        // Decode data URL hanya sekali per versi foto (sebelumnya: setiap event drag).
+        function ambilGambarEditor(callback) {
+            const sumber = fotoSementara;
+            if (editorImg && editorImgSrc === sumber) { callback(editorImg); return; }
+            const img = new Image();
+            img.onload = function() {
+                editorImg = img;
+                editorImgSrc = sumber;
+                callback(img);
+            };
+            img.src = sumber;
         }
 
         function initEditorCanvas() {
@@ -1367,9 +1394,18 @@
             img.src = fotoSementara;
         }
 
+        // Gambar ulang maksimal sekali per frame; gambar sumber di-cache.
         function gambarCropArea() {
-            const img = new Image();
-            img.onload = function() {
+            if (cropFrame !== null) return;
+            cropFrame = requestAnimationFrame(function() {
+                cropFrame = null;
+                if (!editorCtx || !fotoSementara) return;
+                ambilGambarEditor(gambarCropAreaDenganGambar);
+            });
+        }
+
+        function gambarCropAreaDenganGambar(img) {
+            {
                 // Bersihkan canvas
                 editorCtx.clearRect(0, 0, editorCanvas.width, editorCanvas.height);
 
@@ -1410,8 +1446,7 @@
                     editorCtx.lineWidth = 2;
                     editorCtx.stroke();
                 });
-            };
-            img.src = fotoSementara;
+            }
         }
 
         function mulaiDrag(e) {
@@ -1508,8 +1543,7 @@
         function terapkanCrop() {
             if (!fotoSementara) return;
 
-            const img = new Image();
-            img.onload = function() {
+            ambilGambarEditor(function(img) {
                 const scaleX = img.width / editorCanvas.width;
                 const scaleY = img.height / editorCanvas.height;
 
@@ -1536,8 +1570,7 @@
                 initEditorCanvasTanpaCrop();
 
                 showToast('✅ Crop berhasil diterapkan!');
-            };
-            img.src = fotoSementara;
+            });
         }
 
         function initEditorCanvasTanpaCrop() {
@@ -1571,6 +1604,11 @@
         showToast('Silakan unggah foto terlebih dahulu!');
         return;
     }
+
+    // Kanvas editor berisi overlay gelap + garis/handle crop; gambar ulang foto bersih dulu
+    // supaya elemen UI itu tidak ikut terproses dan tersimpan sebagai bagian tanda tangan.
+    if (!(editorImg && editorImgSrc === fotoSementara)) { ambilGambarEditor(enhanceFoto); return; }
+    editorCtx.drawImage(editorImg, 0, 0, editorCanvas.width, editorCanvas.height);
 
     try {
         let imgData = editorCtx.getImageData(0, 0, editorCanvas.width, editorCanvas.height);
@@ -1697,55 +1735,58 @@
 
         function kompresFoto(file, maxWidth, maxHeight, quality) {
             return new Promise((resolve, reject) => {
-                const reader = new FileReader();
-                reader.onload = function(e) {
-                    const img = new Image();
-                    img.onload = function() {
-                        let width = Number(img.naturalWidth || img.width);
-                        let height = Number(img.naturalHeight || img.height);
+                // Object URL: foto asli (bisa >10 MB) tidak perlu diubah dulu menjadi string base64.
+                const urlSementara = URL.createObjectURL(file);
+                const img = new Image();
+                img.onload = function() {
+                    URL.revokeObjectURL(urlSementara);
+                    let width = Number(img.naturalWidth || img.width);
+                    let height = Number(img.naturalHeight || img.height);
 
-                        if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) {
-                            reject(new Error('Ukuran gambar tidak valid'));
-                            return;
+                    if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) {
+                        reject(new Error('Ukuran gambar tidak valid'));
+                        return;
+                    }
+
+                    if (width > height) {
+                        if (width > maxWidth) {
+                            height = Math.round(height * maxWidth / width);
+                            width = maxWidth;
                         }
-
-                        if (width > height) {
-                            if (width > maxWidth) {
-                                height = Math.round(height * maxWidth / width);
-                                width = maxWidth;
-                            }
-                        } else {
-                            if (height > maxHeight) {
-                                width = Math.round(width * maxHeight / height);
-                                height = maxHeight;
-                            }
+                    } else {
+                        if (height > maxHeight) {
+                            width = Math.round(width * maxHeight / height);
+                            height = maxHeight;
                         }
-                        const canvas = document.createElement('canvas');
-                        canvas.width = width;
-                        canvas.height = height;
-                        const ctx = canvas.getContext('2d');
-                        if (!ctx) {
-                            reject(new Error('Canvas 2D tidak tersedia pada perangkat ini'));
-                            return;
-                        }
+                    }
+                    const canvas = document.createElement('canvas');
+                    canvas.width = width;
+                    canvas.height = height;
+                    const ctx = canvas.getContext('2d');
+                    if (!ctx) {
+                        reject(new Error('Canvas 2D tidak tersedia pada perangkat ini'));
+                        return;
+                    }
 
-                        ctx.fillStyle = 'white';
-                        ctx.fillRect(0, 0, width, height);
-                        ctx.drawImage(img, 0, 0, width, height);
+                    ctx.fillStyle = 'white';
+                    ctx.fillRect(0, 0, width, height);
+                    ctx.drawImage(img, 0, 0, width, height);
 
-                        const jpegData = canvas.toDataURL('image/jpeg', quality);
-                        if (!jpegData || !jpegData.startsWith('data:image/jpeg;base64,')) {
-                            reject(new Error('Gagal mengubah gambar menjadi JPEG'));
-                            return;
-                        }
+                    const jpegData = canvas.toDataURL('image/jpeg', quality);
+                    canvas.width = 0; // lepas memori kanvas segera (penting di Safari/WebView)
+                    canvas.height = 0;
+                    if (!jpegData || !jpegData.startsWith('data:image/jpeg;base64,')) {
+                        reject(new Error('Gagal mengubah gambar menjadi JPEG'));
+                        return;
+                    }
 
-                        resolve(jpegData);
-                    };
-                    img.onerror = function() { reject(new Error('Gagal memuat gambar')); };
-                    img.src = e.target.result;
+                    resolve(jpegData);
                 };
-                reader.onerror = function() { reject(new Error('Gagal membaca file')); };
-                reader.readAsDataURL(file);
+                img.onerror = function() {
+                    URL.revokeObjectURL(urlSementara);
+                    reject(new Error('Gagal memuat gambar'));
+                };
+                img.src = urlSementara;
             });
         }
 
@@ -1788,29 +1829,35 @@
             // SEMUA foto dokumentasi dikonversi menjadi JPEG terlebih dahulu.
             // Ini mencegah PNG/WebP/format lain dikirim ke jsPDF sebagai JPEG
             // dan mencegah ukuran gambar menjadi NaN/0 pada WebView/APK.
-            const promises = files.map(file =>
-                kompresFoto(file, 1200, 1200, 0.8)
-            );
-
-            Promise.all(promises)
-                .then(results => {
-                    const validResults = results.filter(dataUrl =>
-                        typeof dataUrl === 'string' && dataUrl.startsWith('data:image/jpeg;base64,')
-                    );
-
-                    daftarFoto = daftarFoto.concat(validResults);
-                    renderGaleriFoto();
-
-                    if (validResults.length === results.length) {
-                        showToast(`✅ Berhasil menambahkan ${validResults.length} foto.`);
-                    } else {
-                        showToast(`⚠️ ${validResults.length} dari ${results.length} foto berhasil diproses.`);
+            // Diproses satu per satu: puncak memori & CPU jauh lebih rendah daripada paralel,
+            // dan satu foto gagal tidak menggagalkan seluruh batch.
+            const hasil = [];
+            let galatTerakhir = null;
+            files.reduce((rantai, file) => rantai.then(() =>
+                kompresFoto(file, 1200, 1200, 0.8).then(
+                    (dataUrl) => {
+                        if (typeof dataUrl === 'string' && dataUrl.startsWith('data:image/jpeg;base64,')) {
+                            hasil.push(dataUrl);
+                        }
+                    },
+                    (err) => {
+                        galatTerakhir = err;
+                        console.error('Gagal memproses foto dokumentasi:', err);
                     }
-                })
-                .catch(err => {
-                    console.error('Gagal memproses foto dokumentasi:', err);
-                    showToast("Gagal memproses foto: " + err.message);
-                });
+                )
+            ), Promise.resolve()).then(() => {
+                if (hasil.length > 0) {
+                    daftarFoto = daftarFoto.concat(hasil);
+                    renderGaleriFoto();
+                }
+                if (hasil.length === files.length) {
+                    showToast(`✅ Berhasil menambahkan ${hasil.length} foto.`);
+                } else if (hasil.length > 0) {
+                    showToast(`⚠️ ${hasil.length} dari ${files.length} foto berhasil diproses.`);
+                } else {
+                    showToast('Gagal memproses foto: ' + (galatTerakhir ? galatTerakhir.message : 'tidak diketahui'));
+                }
+            });
 
             // Reset input agar file yang sama dapat dipilih lagi.
             event.target.value = '';
@@ -2170,124 +2217,6 @@ doc.text(nama, posXCenter, y, { align: 'center' });
         // ============================================
         // FUNGSI LAINNYA
         // ============================================
-        function simpanTxt() {
-            if (daftarTitik.length === 0) {
-                return showToast("Belum ada titik tersimpan untuk disimpan ke file TXT!");
-            }
-
-            const nama = document.getElementById("pemohon-nama").value.trim();
-            const pekerjaan = document.getElementById("pemohon-pekerjaan").value.trim();
-            const alamat = document.getElementById("pemohon-alamat").value.trim();
-            const hp = document.getElementById("pemohon-hp").value.trim();
-            const keperluan = document.getElementById("pemohon-keperluan").value.trim();
-
-            const jalan = document.getElementById("lahan-jalan").value.trim();
-            const desa = document.getElementById("lahan-desa-input").value.trim();
-            const kec = document.getElementById("lahan-kec").value.trim();
-            const kab = document.getElementById("lahan-kab").value.trim();
-
-            let isiTxt = "========================================\n";
-            isiTxt += "       DATA PERMOHONAN & KOORDINAT      \n";
-            isiTxt += "========================================\n\n";
-
-            isiTxt += "[DATA PEMOHON]\n";
-            isiTxt += `Nama Lengkap : ${nama !== "" ? nama : "-"}\n`;
-            isiTxt += `Pekerjaan    : ${pekerjaan !== "" ? pekerjaan : "-"}\n`;
-            isiTxt += `Alamat KTP   : ${alamat !== "" ? alamat : "-"}\n`;
-            isiTxt += `No. HP/WA    : ${hp !== "" ? hp : "-"}\n`;
-            isiTxt += `Keperluan    : ${keperluan !== "" ? keperluan : "-"}\n\n`;
-
-            isiTxt += "[LOKASI LAHAN]\n";
-            isiTxt += `Jalan/Dusun  : ${jalan !== "" ? jalan : "-"}\n`;
-            isiTxt += `Desa/Kel.    : ${desa !== "" ? toProperCase(desa) : "-"}\n`;
-            isiTxt += `Kecamatan    : ${kec !== "" ? kec : "-"}\n`;
-            isiTxt += `Kab/Prov     : ${kab !== "" ? kab : "-"}\n\n`;
-
-            const tglHariIni = new Date().toLocaleDateString('id-ID');
-            isiTxt += "----------------------------------------\n";
-            isiTxt += "DAFTAR TITIK KOORDINAT TERCEK\n";
-            isiTxt += "----------------------------------------\n";
-            daftarTitik.forEach((t, i) => {
-                isiTxt += `${i + 1}. ${t.nama}\n`;
-                isiTxt += `   Koordinat : ${t.lng}, ${t.lat}\n`;
-                isiTxt += `   Akurasi   : ±${t.acc}m\n`;
-                isiTxt += `   Waktu     : ${t.waktu}\n`;
-                isiTxt += `   Tanggal   : ${tglHariIni}\n\n`;
-            });
-
-            const namaBersih = nama !== "" ? nama.replace(/[^a-zA-Z0-9]/g, "_") : "Tanpa_Nama";
-            const tgl = new Date().toISOString().split('T')[0];
-            const namaFile = `Koordinat_${namaBersih}_${tgl}.txt`;
-
-            try {
-                const blob = new Blob([isiTxt], { type: "text/plain;charset=utf-8" });
-                const url = URL.createObjectURL(blob);
-                const a = document.createElement("a");
-                a.href = url;
-                a.download = namaFile;
-                document.body.appendChild(a);
-                a.click();
-                document.body.removeChild(a);
-                URL.revokeObjectURL(url);
-            } catch (err) {
-                showToast("Gagal menyimpan file TXT: " + err.message);
-            }
-        }
-
-        function bacaFileTxt(event) {
-            const file = event.target.files[0];
-            if (!file) return;
-
-            const reader = new FileReader();
-            reader.onload = function(e) {
-                const teks = e.target.result;
-
-                try {
-                    const ambilNilai = (label) => {
-                        const regex = new RegExp(`${label}\\s*:\\s*(.*)`, 'i');
-                        const match = teks.match(regex);
-                        return match && match[1] && match[1].trim() !== '-' ? match[1].trim() : '';
-                    };
-
-                    document.getElementById("pemohon-nama").value = ambilNilai("Nama Lengkap");
-                    document.getElementById("pemohon-pekerjaan").value = ambilNilai("Pekerjaan");
-                    document.getElementById("pemohon-alamat").value = ambilNilai("Alamat KTP");
-                    document.getElementById("pemohon-hp").value = ambilNilai("No. HP/WA");
-                    document.getElementById("pemohon-keperluan").value = ambilNilai("Keperluan");
-
-                    document.getElementById("lahan-jalan").value = ambilNilai("Jalan/Dusun");
-                    document.getElementById("lahan-desa-input").value = ambilNilai("Desa/Kel.");
-                    document.getElementById("lahan-kec").value = ambilNilai("Kecamatan");
-                    document.getElementById("lahan-kab").value = ambilNilai("Kab/Prov");
-
-                    daftarTitik = [];
-
-                    const regexTitik = /(\d+)\.\s*(.*?)\n\s*Koordinat\s*:\s*([\d.-]+),\s*([\d.-]+)\n\s*Akurasi\s*:\s*±?(\d+)m?\n\s*Waktu\s*:\s*(.*?)(?:\n\s*Tanggal\s*:\s*.*?)?(?=\n\n|\n*$)/g;
-                    let match;
-
-                    while ((match = regexTitik.exec(teks)) !== null) {
-                        daftarTitik.push({
-                            nama: match[2].trim(),
-                            lng: parseFloat(match[3]),
-                            lat: parseFloat(match[4]),
-                            acc: parseInt(match[5]),
-                            waktu: match[6].trim()
-                        });
-                    }
-
-                    updateTampilanLog();
-                    showToast("File TXT berhasil dimuat ke dalam form!");
-
-                } catch (err) {
-                    showToast("Format file TXT tidak sesuai atau rusak!");
-                }
-
-                event.target.value = '';
-            };
-
-            reader.readAsText(file);
-        }
-
         function toggleForm() {
             const formBody = document.getElementById('formBody');
             const toggleIcon = document.getElementById('toggleIcon');
@@ -2385,10 +2314,19 @@ doc.text(nama, posXCenter, y, { align: 'center' });
     
     let autoSaveTerakhir = null;
     function autoSaveData() {
-        const json = JSON.stringify(daftarTitik);
+        let json;
+        try { json = JSON.stringify(daftarTitik); } catch (err) { return; }
         if (json === autoSaveTerakhir) return; // tidak ada perubahan -> hindari tulis storage
-        localStorage.setItem('daftarTitik', json);
-        autoSaveTerakhir = json;
+        try {
+            localStorage.setItem('daftarTitik', json);
+            autoSaveTerakhir = json;
+        } catch (err) {
+            console.error('Gagal menyimpan titik ke localStorage (penuh/diblokir?):', err);
+        }
+    }
+    function hapusSimpananTitik() {
+        autoSaveTerakhir = null;
+        try { localStorage.removeItem('daftarTitik'); } catch (err) { /* abaikan */ }
     }
     
     // ============================================
@@ -2432,7 +2370,7 @@ doc.text(nama, posXCenter, y, { align: 'center' });
         wysiwygPaper.addEventListener('keydown', handleWysiwygAction);
         
         // Auto-save berkala dijarangkan (60 dtk) dan dilewati saat hidden / tanpa perubahan.
-        // Simpan juga dilakukan saat hidden & pagehide (lihat di atas).
+        // Penyimpanan juga terjadi saat hidden & pagehide (lihat di atas) dan setiap titik berubah.
         setInterval(function() { if (!document.hidden) autoSaveData(); }, 60000);
         pasangKlikLuarPopupData();
     });
@@ -2624,98 +2562,6 @@ function buatIdTtd() {
     return hasil;
 }
 /* ============================================================
-   SIMPAN KE DAFTAR — dari form ke IndexedDB
-   ============================================================ */
-
-function ambilNilaiForm() {
-    return {
-        nama_pemohon: (document.getElementById('pemohon-nama')?.value || '').trim(),
-        pekerjaan:    (document.getElementById('pemohon-pekerjaan')?.value || '').trim(),
-        alamat_ktp:   (document.getElementById('pemohon-alamat')?.value || '').trim(),
-        no_hp:        (document.getElementById('pemohon-hp')?.value || '').trim(),
-        keperluan:    (document.getElementById('pemohon-keperluan')?.value || '').trim(),
-        jalan_dusun:  (document.getElementById('lahan-jalan')?.value || '').trim(),
-        desa:         (document.getElementById('lahan-desa-input')?.value || '').trim(),
-        kecamatan:    (document.getElementById('lahan-kec')?.value || '').trim(),
-        kabupaten:    (document.getElementById('lahan-kab')?.value || '').trim()
-    };
-}
-
-function validasiForm(nilai) {
-    if (!nilai.nama_pemohon) return 'Nama pemohon wajib diisi.';
-    if (!nilai.no_hp)        return 'No. HP wajib diisi.';
-    if (!nilai.desa)         return 'Desa/Kelurahan wajib diisi.';
-    return null;
-}
-
-function ubahTitikKeSkema() {
-    return daftarTitik.map((t, i) => ({
-        no_titik: i + 1,
-        longitude: parseFloat(t.lng),
-        latitude:  parseFloat(t.lat),
-        akurasi:   Number(t.acc) || 0,
-        waktu_ambil: gabungTanggalJam(t.waktu)
-    }));
-}
-
-function gabungTanggalJam(jamLokal) {
-    const now = new Date();
-    const y = now.getFullYear();
-    const m = String(now.getMonth() + 1).padStart(2, '0');
-    const d = String(now.getDate()).padStart(2, '0');
-    return `${y}-${m}-${d}T${jamLokal || '00:00:00'}`;
-}
-
-function simpanTtdKeDb() {
-    if (!ttdData) return Promise.resolve(null);
-
-    const ttdId = buatIdTtd();
-    const recordTtd = {
-        ttd_id: ttdId,
-        gambar: ttdData,
-        tanggal_dibuat: new Date().toISOString(),
-        ukuran_byte: Math.round((ttdData.length * 3) / 4)
-    };
-
-    return dbSimpanTtd(recordTtd).then(() => ttdId);
-}
-
-function simpanKeDaftar() {
-    const nilai = ambilNilaiForm();
-    const pesanError = validasiForm(nilai);
-    if (pesanError) {
-        showToast(pesanError);
-        return;
-    }
-
-    simpanTtdKeDb().then((ttdId) => {
-        return buatIdSurat().then((idSurat) => {
-            const recordSurat = {
-                id_surat: idSurat,
-                tanggal_dibuat: new Date().toISOString(),
-                nama_data: nilai.nama_pemohon,
-                nama_pemohon: nilai.nama_pemohon,
-                pekerjaan: nilai.pekerjaan,
-                no_hp: nilai.no_hp,
-                alamat_ktp: nilai.alamat_ktp,
-                keperluan: nilai.keperluan,
-                jalan_dusun: nilai.jalan_dusun,
-                desa: nilai.desa,
-                kecamatan: nilai.kecamatan,
-                kabupaten: nilai.kabupaten,
-                ttd_id: ttdId || '',
-                titik: ubahTitikKeSkema()
-            };
-            return dbSimpanSurat(recordSurat);
-        });
-    }).then(() => {
-        showToast('✅ Data berhasil disimpan ke daftar.');
-    }).catch((err) => {
-        console.error('Gagal menyimpan ke daftar:', err);
-        showToast('Gagal menyimpan data: ' + err.message);
-    });
-}
-/* ============================================================
    MULAI SURAT BARU — kosongkan form, titik, dan TTD
    ============================================================ */
 
@@ -2765,7 +2611,7 @@ function kosongkanSemua() {
 
     // 2) Kosongkan titik
     daftarTitik = [];
-    localStorage.removeItem('daftarTitik');
+    hapusSimpananTitik();
     updateTampilanLog();
 
     // 3) Kosongkan TTD
@@ -3179,7 +3025,7 @@ function buatKontenTxt(daftarSurat) {
         }
         titik.forEach((item, pointIndex) => {
             baris.push(
-                `${item.no_titik || pointIndex + 1}. Titik ${item.no_titik || pointIndex + 1}`,
+                `${item.no_titik || pointIndex + 1}. ${item.nama || 'Titik ' + (item.no_titik || pointIndex + 1)}`,
                 `   Koordinat : ${nilaiAtauStrip(item.longitude)}, ${nilaiAtauStrip(item.latitude)}`,
                 `   Akurasi   : ±${nilaiAtauStrip(item.akurasi)} m`,
                 `   Waktu     : ${nilaiAtauStrip(item.waktu_ambil)}`,
@@ -3568,8 +3414,9 @@ function buatTabelCrc32() {
     return tabel;
 }
 
+let _tabelCrc32 = null;
 function hitungCrc32(data) {
-    const tabel = buatTabelCrc32();
+    const tabel = _tabelCrc32 || (_tabelCrc32 = buatTabelCrc32());
     let crc = 0xffffffff;
     for (let i = 0; i < data.length; i++) {
         crc = tabel[(crc ^ data[i]) & 0xff] ^ (crc >>> 8);
@@ -3666,7 +3513,8 @@ function unduhFile(konten, namaFile, mimeType) {
         throw new Error('Gagal mengunduh file: ' + err.message);
     } finally {
         if (anchor && anchor.parentNode) anchor.parentNode.removeChild(anchor);
-        if (url) URL.revokeObjectURL(url);
+        // Jangan revoke sinkron: sebagian browser Android/WebView belum selesai memulai unduhan
+        if (url) setTimeout(() => URL.revokeObjectURL(url), 30000);
     }
 }
 /* ============================================================
@@ -3680,10 +3528,6 @@ function unduhFile(konten, namaFile, mimeType) {
 function picuImportData() {
     const input = document.getElementById('file-input-import-data');
     if (input) input.click();
-}
-
-function picuImportXls() {
-    picuImportData();
 }
 
 /**
@@ -3734,10 +3578,6 @@ function bacaFileDataTersimpan(event) {
 
     if (ekstensi === 'zip') reader.readAsArrayBuffer(file);
     else reader.readAsText(file);
-}
-
-function bacaFileXls(event) {
-    bacaFileDataTersimpan(event);
 }
 
 function parseKmlFitur(kml) {
@@ -4287,11 +4127,12 @@ function muatSuratKeFormState(surat, renderMapPoints = true) {
     tandaiDataTersimpanAktif(surat);
     isiFormDariSurat(surat);
     daftarTitik = (surat.titik || []).map((t, index) => ({
-        nama: `Titik ${t.no_titik || index + 1}`,
+        nama: t.nama || `Titik ${t.no_titik || index + 1}`,
         lat: Number(t.latitude).toFixed(6),
         lng: Number(t.longitude).toFixed(6),
         acc: t.akurasi,
-        waktu: ambilJamDariIso(t.waktu_ambil)
+        waktu: ambilJamDariIso(t.waktu_ambil),
+        waktuIso: t.waktu_ambil || ''
     }));
     perbaruiMatchedTipe(surat.desa);
 
@@ -4335,7 +4176,7 @@ function bukaTitikTersimpanDiPeta(idSurat) {
             const nomor = t.no_titik || index + 1;
             const indexData = surat.titik.indexOf(t);
             L.marker(posisi, { rotateWithView: true })
-                .bindTooltip(`Titik ${nomor}`, {
+                .bindTooltip(t.nama || `Titik ${nomor}`, {
                     permanent: true,
                     direction: 'top',
                     offset: [0, -28],
@@ -4597,9 +4438,8 @@ function inisialisasiDatabase() {
 
 // Jalankan saat halaman siap
 document.addEventListener('DOMContentLoaded', inisialisasiDatabase);
-document.addEventListener('DOMContentLoaded', () => {
-    initMap();
-});
+// initMap() sengaja tidak dipanggil di sini: peta (Leaflet + tile Google) dibuat malas
+// oleh tampilkanView('map') / pusatkanPetaKeGPS / bukaTitikTersimpanDiPeta saat benar-benar dibutuhkan.
 document.addEventListener('DOMContentLoaded', () => {
     perbaruiCheckboxHalamanUtama();
     tampilkanView(ambilHalamanUtama());
@@ -4637,11 +4477,29 @@ function validasiForm(nilai) {
 function ubahTitikKeSkema() {
     return daftarTitik.map((t, i) => ({
         no_titik: i + 1,
+        nama:      t.nama || `Titik ${i + 1}`,   // nama titik ikut tersimpan
         longitude: parseFloat(t.lng),
         latitude:  parseFloat(t.lat),
         akurasi:   Number(t.acc) || 0,
-        waktu_ambil: gabungTanggalJam(t.waktu)
+        waktu_ambil: t.waktuIso || gabungTanggalJam(normalisasiJam(t.waktu))
     }));
+}
+
+/* Helper waktu: toLocaleTimeString() bergantung locale (id-ID memakai titik: "10.35.00")
+   sehingga gabungTanggalJam() menghasilkan ISO tidak valid. Simpan jam 24 jam + ISO lokal lengkap. */
+function pad2(n) { return String(n).padStart(2, '0'); }
+function jamDariDate(d) { return `${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}`; }
+function waktuLokalIso(d) {
+    return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}T${jamDariDate(d)}`;
+}
+/** Terima "10:35:00", "10.35.00", "10:35:00 PM" → "HH:MM:SS" (data lama di localStorage). */
+function normalisasiJam(jam) {
+    const m = String(jam || '').match(/(\d{1,2})[.:](\d{2})[.:](\d{2})/);
+    if (!m) return '00:00:00';
+    let h = Number(m[1]);
+    if (/pm/i.test(jam) && h < 12) h += 12;
+    if (/am/i.test(jam) && h === 12) h = 0;
+    return `${pad2(h)}:${m[2]}:${m[3]}`;
 }
 
 /**
@@ -4950,7 +4808,7 @@ function perbaruiMatchedTipe(namaDesa) {
         return;
     }
     const cari = namaDesa.trim().toLowerCase();
-    const found = databaseWilayah.find((item) => item.nama.toLowerCase() === cari);
+    const found = wilayahPerNama.get(cari);
     matchedTipe = found ? found.tipe : null;
 }
 
@@ -5012,5 +4870,5 @@ function showToast(pesan, tipe, durasi) {
         setTimeout(() => {
             if (toast.parentNode) toast.parentNode.removeChild(toast);
         }, 300);
-    }, durasi || 2500);
+    }, durasi || Math.min(9000, 2500 + String(pesan || '').length * 35)); // pesan panjang tampil lebih lama
 }
