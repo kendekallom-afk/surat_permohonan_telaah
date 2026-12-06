@@ -609,6 +609,8 @@
                 touchRotate: true,
                 rotateControl: false
             }).setView([-2.672878, 118.848438], 13);
+            mapInstance.on('rotate', perbaruiKompasPeta);
+            perbaruiKompasPeta();
             mapInstance.attributionControl.setPrefix(
                 '<span class="map-status">' +
                 '<span id="map-acc">-</span>m' +
@@ -647,6 +649,21 @@
             updateMapPosition();
             updateMapCrosshairDistance();
             renderSavedPointsOnMap();
+        }
+
+        function perbaruiKompasPeta() {
+            const tombol = document.getElementById('map-quick-compass');
+            if (!tombol || !mapInstance) return;
+
+            const bearing = ((mapInstance.getBearing() % 360) + 360) % 360;
+            const selisihUtara = Math.min(bearing, 360 - bearing);
+            tombol.hidden = selisihUtara < 1;
+            const jarum = tombol.querySelector('svg');
+            if (jarum) jarum.style.transform = `rotate(${bearing}deg)`;
+        }
+
+        function kembalikanPetaKeUtara() {
+            if (mapInstance) mapInstance.setBearing(0);
         }
 
         function updateMapPosition() {

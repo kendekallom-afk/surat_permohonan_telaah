@@ -1129,6 +1129,9 @@
             cursor: pointer;
             pointer-events: auto;
         }
+        .map-quick-button[hidden] {
+            display: none;
+        }
         .map-quick-delete {
             background: var(--danger);
             color: #fff;
@@ -1145,6 +1148,10 @@
         .map-quick-share {
             background: #fff;
             color: var(--primary);
+        }
+        .map-quick-compass {
+            background: #fff;
+            color: var(--slate-800);
         }
         .map-quick-button svg,
         .map-quick-button span {
