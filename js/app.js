@@ -238,6 +238,17 @@
             }
         }
 
+        function stopGPS() {
+            if (gpsRetryTimeout !== null) {
+                clearTimeout(gpsRetryTimeout);
+                gpsRetryTimeout = null;
+            }
+            if (watchID !== null) {
+                navigator.geolocation.clearWatch(watchID);
+                watchID = null;
+            }
+        }
+
         function refreshGPS() {
             document.getElementById("lat").innerText = "Memperbarui...";
             document.getElementById("lng").innerText = "Memperbarui...";
@@ -250,9 +261,14 @@
                 clearTimeout(gpsRetryTimeout);
                 gpsRetryTimeout = null;
             }
-            currentLat = pos.coords.latitude.toFixed(6);
-            currentLng = pos.coords.longitude.toFixed(6);
-            currentAcc = Math.round(pos.coords.accuracy);
+            const latBaru = pos.coords.latitude.toFixed(6);
+            const lngBaru = pos.coords.longitude.toFixed(6);
+            const accBaru = Math.round(pos.coords.accuracy);
+            // Hemat baterai: tidak ada perubahan -> tidak perlu menulis DOM lagi
+            if (latBaru === currentLat && lngBaru === currentLng && accBaru === currentAcc) return;
+            currentLat = latBaru;
+            currentLng = lngBaru;
+            currentAcc = accBaru;
 
             document.getElementById("lat").innerText = currentLat;
             document.getElementById("lng").innerText = currentLng;
@@ -291,7 +307,7 @@
             if (gpsRetryTimeout === null) {
                 gpsRetryTimeout = setTimeout(() => {
                     gpsRetryTimeout = null;
-                    startGPS();
+                    if (!document.hidden) startGPS();
                 }, 5000);
             }
         }
@@ -310,6 +326,7 @@
             mapView.classList.toggle('view-hidden', !isMap);
             formView.classList.toggle('view-hidden', isMap || isWysiwyg);
             wysiwygView.classList.toggle('view-hidden', !isWysiwyg);
+            setKompasAktif(isMap && !document.hidden);
 
             if (isMap) {
                 initMap();
@@ -593,9 +610,21 @@
                 '<span id="map-crosshair-coordinates" class="map-crosshair-coordinates" title="Koordinat crosshair (longitude, latitude)">—, —</span> | ' +
                 '<a href="https://leafletjs.com" title="A JavaScript library for interactive maps">Leaflet</a>'
             );
-            mapInstance.on('move', updateMapCrosshairDistance);
+            // Hemat baterai: throttle ~10x/detik saat geser/zoom, hitung final di moveend
+            let crosshairTerakhir = 0;
+            mapInstance.on('move', () => {
+                const sekarang = performance.now();
+                if (sekarang - crosshairTerakhir < 100) return;
+                crosshairTerakhir = sekarang;
+                updateMapCrosshairDistance();
+            });
+            mapInstance.on('moveend', updateMapCrosshairDistance);
             L.tileLayer('https://mt1.google.com/vt/lyrs=y&x={x}&y={y}&z={z}', {
                 maxZoom: 21,
+                maxNativeZoom: 20,
+                updateWhenIdle: true,
+                updateWhenZooming: false,
+                keepBuffer: 1,
                 attribution: '&copy; Google'
             }).addTo(mapInstance);
             savedPointsLayer = L.layerGroup().addTo(mapInstance);
@@ -692,6 +721,7 @@
             puck.setAttribute('aria-label', `Arah kompas ${Math.round(currentHeading)} derajat`);
         }
 
+        let kompasUpdateTerakhir = 0;
         function tanganiArahPerangkat(event) {
             let heading = Number.isFinite(event.webkitCompassHeading)
                 ? event.webkitCompassHeading
@@ -699,8 +729,33 @@
                     ? 360 - event.alpha
                     : null;
             if (heading === null) return;
-            currentHeading = ((heading % 360) + 360) % 360;
+            const sekarang = performance.now();
+            if (sekarang - kompasUpdateTerakhir < 150) return; // maks ~6x/detik
+            const baru = ((heading % 360) + 360) % 360;
+            if (currentHeading !== null) {
+                let selisih = Math.abs(baru - currentHeading);
+                selisih = Math.min(selisih, 360 - selisih);
+                if (selisih < 3) return; // abaikan jitter kecil
+            }
+            kompasUpdateTerakhir = sekarang;
+            currentHeading = baru;
             perbaruiArahPuck();
+        }
+
+        // Pasang/lepas listener sensor (idempotent). Hanya berlaku jika izin kompas sudah diberikan.
+        function setKompasAktif(aktif) {
+            if (!compassStarted) return;
+            window.removeEventListener('deviceorientation', tanganiArahPerangkat);
+            window.removeEventListener('deviceorientationabsolute', tanganiArahPerangkat);
+            if (aktif) {
+                window.addEventListener('deviceorientation', tanganiArahPerangkat);
+                window.addEventListener('deviceorientationabsolute', tanganiArahPerangkat);
+            }
+        }
+
+        function petaSedangTampil() {
+            const mapView = document.getElementById('map-view');
+            return !!mapView && !mapView.classList.contains('view-hidden');
         }
 
         async function aktifkanKompas() {
@@ -2328,8 +2383,12 @@ doc.text(nama, posXCenter, y, { align: 'center' });
     // AUTO-SAVE DATA
     // ============================================
     
+    let autoSaveTerakhir = null;
     function autoSaveData() {
-        localStorage.setItem('daftarTitik', JSON.stringify(daftarTitik));
+        const json = JSON.stringify(daftarTitik);
+        if (json === autoSaveTerakhir) return; // tidak ada perubahan -> hindari tulis storage
+        localStorage.setItem('daftarTitik', json);
+        autoSaveTerakhir = json;
     }
     
     // ============================================
@@ -2341,10 +2400,21 @@ doc.text(nama, posXCenter, y, { align: 'center' });
         startGPS();
         loadFormState();
 
+        // Hemat baterai: GPS & kompas berhenti saat layar mati / app di background
         document.addEventListener('visibilitychange', function() {
-            if (document.visibilityState === 'visible') startGPS();
+            if (document.visibilityState === 'hidden') {
+                stopGPS();
+                setKompasAktif(false);
+                autoSaveData();
+            } else {
+                if (watchID === null) startGPS();
+                setKompasAktif(petaSedangTampil());
+            }
         });
-        window.addEventListener('pageshow', startGPS);
+        window.addEventListener('pageshow', function(event) {
+            if (event.persisted && watchID === null) startGPS();
+        });
+        window.addEventListener('pagehide', autoSaveData);
         document.addEventListener('click', function(event) {
             const dropdown = document.getElementById('map-actions-dropdown');
             if (dropdown && !dropdown.contains(event.target)) tutupMenuPeta();
@@ -2361,8 +2431,9 @@ doc.text(nama, posXCenter, y, { align: 'center' });
         wysiwygPaper.addEventListener('click', handleWysiwygAction);
         wysiwygPaper.addEventListener('keydown', handleWysiwygAction);
         
-        // Auto-save setiap 10 detik
-        setInterval(autoSaveData, 10000);
+        // Auto-save berkala dijarangkan (60 dtk) dan dilewati saat hidden / tanpa perubahan.
+        // Simpan juga dilakukan saat hidden & pagehide (lihat di atas).
+        setInterval(function() { if (!document.hidden) autoSaveData(); }, 60000);
         pasangKlikLuarPopupData();
     });
     
