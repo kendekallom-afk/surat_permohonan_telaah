@@ -10,7 +10,7 @@
 
 ### Cache & penggunaan offline
 - Service worker aktif saat aplikasi dibuka melalui **HTTPS** atau **localhost**; membuka `index.html` langsung dengan `file://` tidak mendukung service worker.
-- Chrome memakai estimasi kecepatan unduh (`downlink`), bukan persentase sinyal Wi-Fi/seluler: di atas **4 Mbps** (40% dari acuan 10 Mbps) aplikasi memprioritaskan hosting, sedangkan pada atau di bawahnya aplikasi memprioritaskan cache.
+- Chrome memakai estimasi kecepatan unduh (`downlink`), bukan persentase sinyal Wi-Fi/seluler: di atas **1 Mbps** (10% dari acuan 10 Mbps) aplikasi memprioritaskan hosting, sedangkan pada atau di bawahnya aplikasi memprioritaskan cache.
 - Jika data belum ada di cache, aplikasi tetap mencoba mengambilnya dari jaringan. Tile peta yang pernah dimuat juga disimpan terbatas untuk penggunaan offline.
 
 ### Langkah Penggunaan
