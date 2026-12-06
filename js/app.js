@@ -658,8 +658,10 @@
             const bearing = ((mapInstance.getBearing() % 360) + 360) % 360;
             const selisihUtara = Math.min(bearing, 360 - bearing);
             tombol.hidden = selisihUtara < 1;
-            const jarum = tombol.querySelector('svg');
-            if (jarum) jarum.style.transform = `rotate(${bearing}deg)`;
+            const jarum = tombol.querySelector('#map-compass-needle');
+            if (jarum) jarum.setAttribute('transform', `rotate(${bearing} 12 12)`);
+            const derajat = tombol.querySelector('#map-compass-degree');
+            if (derajat) derajat.textContent = `${Math.round(bearing) % 360}°`;
         }
 
         function kembalikanPetaKeUtara() {
@@ -2352,7 +2354,6 @@ doc.text(nama, posXCenter, y, { align: 'center' });
     
     window.addEventListener('load', function() {
         loadDataFromLocalStorage();
-        startGPS();
         loadFormState();
 
         // Hemat baterai: GPS & kompas berhenti saat layar mati / app di background
@@ -4460,6 +4461,7 @@ document.addEventListener('DOMContentLoaded', inisialisasiDatabase);
 document.addEventListener('DOMContentLoaded', () => {
     perbaruiCheckboxHalamanUtama();
     tampilkanView(ambilHalamanUtama());
+    startGPS();
 });
 
 /* ============================================================

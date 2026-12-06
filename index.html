@@ -179,10 +179,13 @@
                         </svg>
                     </button>
                     <button type="button" id="map-quick-compass" class="map-quick-button map-quick-compass" onclick="kembalikanPetaKeUtara()" title="Kembalikan orientasi peta ke utara" aria-label="Kembalikan orientasi peta ke utara" hidden>
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <svg viewBox="0 0 24 32" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                             <circle cx="12" cy="12" r="10"></circle>
-                            <path d="m12 3.5 3.5 10-3.5-2-3.5 2 3.5-10Z" fill="#dc2626" stroke="#dc2626"></path>
-                            <path d="m12 20.5-3.5-10 3.5 2 3.5-2-3.5 10Z" fill="currentColor"></path>
+                            <g id="map-compass-needle">
+                                <path d="m12 3.5 3.5 10-3.5-2-3.5 2 3.5-10Z" fill="#dc2626" stroke="#dc2626"></path>
+                                <path d="m12 20.5-3.5-10 3.5 2 3.5-2-3.5 10Z" fill="currentColor"></path>
+                            </g>
+                            <text id="map-compass-degree" x="12" y="30" fill="currentColor" font-size="7" font-weight="700" text-anchor="middle" stroke="none">0°</text>
                         </svg>
                     </button>
                 </div>

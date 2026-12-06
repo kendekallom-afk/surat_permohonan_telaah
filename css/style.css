@@ -1152,12 +1152,17 @@
         .map-quick-compass {
             background: #fff;
             color: var(--slate-800);
+            padding: 4px;
         }
         .map-quick-button svg,
         .map-quick-button span {
             display: block;
             width: 18px;
             height: 18px;
+        }
+        .map-quick-compass svg {
+            width: 24px;
+            height: 32px;
         }
         .map-quick-button span {
             font-size: 16px;
